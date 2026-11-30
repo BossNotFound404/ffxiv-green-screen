@@ -9,13 +9,21 @@ using StudioActor = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace RoundTableStudio;
 
-// Public managed members used by the 1.0.1.2 Load Zone and Revert
-// controls. Resolve the loaded plugin per operation so a reload cannot leave
+// Public managed members used by the 1.0.1.2 / 1.0.1.3 Load Zone and Revert
+// controls. 1.0.1.3 only changed UI.SavedPos from Vector3? to
+// PositionAndRotation? (Revert now also restores the facing); LoadZone,
+// CanUse, IsInInnInternal and CanEnablePlugin are unchanged.
+// Resolve the loaded plugin per operation so a reload cannot leave
 // us holding a delegate, configuration, or instance from its old context.
 internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable objects,
     IPlayerState player, IClientState client, ICondition condition)
 {
-    private static readonly Guid SupportedModule = new("224fefb0-3833-4c36-a9a8-82c3a374062b");
+    // Exact builds whose members were checked: 1.0.1.2 and 1.0.1.3.
+    private static readonly Guid[] SupportedModules =
+    [
+        new("224fefb0-3833-4c36-a9a8-82c3a374062b"),
+        new("9142a09c-13ff-4b7b-a40d-db0d35c79e77"),
+    ];
     private const string Incompatible = "当前 Hyperborea 版本未适配，请使用它的 Load Zone 或 Revert。";
 
     private (uint Inn, ulong Character)? entered;
@@ -99,7 +107,7 @@ internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable 
         var origin = host.SavedZone.GetValue(null);
         if (origin != null && (uint)Field(origin.GetType(), "ZoneId").GetValue(origin)! != inn)
             throw new InvalidOperationException("Hyperborea 已保存另一处返回地点，请先在其面板完成返回。");
-        if (Field(host.Ui, "SavedPos").GetValue(null) is not Vector3 savedPosition || !Finite(savedPosition))
+        if (SavedPosition(Field(host.Ui, "SavedPos").GetValue(null)) is not Vector3 savedPosition || !Finite(savedPosition))
             throw new InvalidOperationException("Hyperborea 尚未保存旅馆站位，请在旅馆重新启用后再进棚。");
 
         var loader = Method(host.Utils, "LoadZone", typeof(uint), typeof(bool), typeof(bool),
@@ -267,12 +275,12 @@ internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable 
             return active;
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
-            if (assembly.GetName().Name != "Hyperborea" || assembly.ManifestModule.ModuleVersionId != SupportedModule) continue;
+            if (assembly.GetName().Name != "Hyperborea" || !SupportedModules.Contains(assembly.ManifestModule.ModuleVersionId)) continue;
             if (GetHost(assembly) is not { } host) continue;
             hostAssembly = new(assembly);
             return host;
         }
-        throw new InvalidOperationException("未找到已加载的适配版 Hyperborea 1.0.1.2，请检查插件安装或使用原面板。");
+        throw new InvalidOperationException("未找到已加载的适配版 Hyperborea（1.0.1.2 或 1.0.1.3），请检查插件安装或使用原面板。");
     }
 
     private Host? GetHost(Assembly assembly)
@@ -286,6 +294,17 @@ internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable 
             throw new InvalidOperationException("请在 Hyperborea 关闭调试限制绕过选项，再使用录制棚。");
         return new Host(assembly, plugin);
     }
+
+    // 1.0.1.2 stores Vector3?; 1.0.1.3 stores PositionAndRotation? (a record
+    // struct with a Vector3 Position property). A boxed Nullable is either null
+    // or the underlying value.
+    private static Vector3? SavedPosition(object? saved) => saved switch
+    {
+        null => null,
+        Vector3 position => position,
+        _ => saved.GetType().GetProperty("Position", BindingFlags.Public | BindingFlags.Instance)?.GetValue(saved) is Vector3 p
+            ? p : throw new InvalidOperationException(Incompatible),
+    };
 
     private static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     private static InvalidOperationException InvalidPosition() => new("摄影站位的 X、Y、Z 均须为有限数值。");

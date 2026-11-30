@@ -1,6 +1,6 @@
 # Green Screen / 绿幕 v0.9.1 使用说明
 
-本版适配 Windows x64 与卫月 API 15。纯色棚用 Penumbra 1.7.2.1、Hyperborea 1.0.1.2 和本机生成的布景。Stable Stage v0.18 提供六种底色；原有 v0.16 提供五种。在旅馆进入摄影棚后，可用自己的录屏工具录制。
+本版适配 Windows x64 与卫月 API 15。纯色棚用 Penumbra 1.7.2.1、Hyperborea 1.0.1.2 或 1.0.1.3 和本机生成的布景。Stable Stage v0.18 提供六种底色；原有 v0.16 提供五种。在旅馆进入摄影棚后，可用自己的录屏工具录制。
 
 ## 前置插件从哪里安装
 
@@ -9,7 +9,7 @@
 | 插件 | 适用场景 | 安装来源 |
 |---|---|---|
 | Penumbra 1.7.2.1 | 必需。首次使用时完成模组目录设置，开启模组并保留可用的默认集合。 | [Penumbra 插件仓库](https://raw.githubusercontent.com/xivdev/Penumbra/master/repo.json) · [对应发布页](https://github.com/xivdev/Penumbra/releases/tag/1.7.2.1) |
-| Hyperborea 1.0.1.2 | 一键进退棚必需。安装正式版并让卫月加载它，面板里的 Enable 由绿幕按需打开。 | [Hyperborea 插件仓库](https://puni.sh/api/repository/kawaii) · [作者的安装步骤](https://github.com/kawaii/Hyperborea#download--install) |
+| Hyperborea 1.0.1.2 / 1.0.1.3 | 一键进退棚必需。安装正式版并让卫月加载它，面板里的 Enable 由绿幕按需打开。 | [Hyperborea 插件仓库](https://puni.sh/api/repository/kawaii) · [作者的安装步骤](https://github.com/kawaii/Hyperborea#download--install) |
 | Cammy 2.1.1.2 | 使用 Freecam 时加载。 | [Cammy 插件仓库](https://raw.githubusercontent.com/UnknownX7/DalamudPluginRepo/master/pluginmaster.json) · [对应发布页](https://github.com/UnknownX7/Cammy/releases/tag/v2.1.1.2) |
 | VFXEditor 1.9.4.6 | 使用「拍地面预览」时加载，放置一个 On Ground 预览。 | 在卫月自带的插件列表搜索 **VFXEditor**，选择正式版。作者另行发布的 `VFXEditor-Beta` 使用不同的插件名。[卫月官方清单](https://kamori.goats.dev/Plugin/PluginMaster) |
 | Brio 0.8.0.12 | 使用「拍地面预览」时与 VFXEditor 一起加载，控制预览暂停和恢复。 | [测试使用的 Sea of Stars 插件仓库](https://raw.githubusercontent.com/Ottermandias/SeaOfStars/main/repo.json) · [对应发布页](https://github.com/Etheirys/Brio/releases/tag/v0.8.0.12) |
@@ -22,6 +22,7 @@
 |---|---|
 | Penumbra 1.7.2.1 | `db5a5ca6ed9e798aece4efebd124898f7ee31041351993bb65cd56c15bafc880` |
 | Hyperborea 1.0.1.2 | `36927aa2a38735f018499e068cabeb37f2635c6e37059c7a520ff1210da8f9d6` |
+| Hyperborea 1.0.1.3 | `fe629c4d17a1f5c3069720ee1aed807a2c54e1472f89ec6c1765c6b26b9fad01` |
 | Cammy 2.1.1.2 | `e09ba9a14cee3899ada6a3517041dc06640dcf486f8e282ed6539cd6bc65c956` |
 | VFXEditor 1.9.4.6 | `5061af13b7d74bf8ec916b3c5fbdc0120ff911980d9a3e40bfb398f72bb220ba` |
 | Brio 0.8.0.12 | `94352249f187593ab810466aeae0153f6bad13f30eec5cac8ba624bb39a2eb6e` |

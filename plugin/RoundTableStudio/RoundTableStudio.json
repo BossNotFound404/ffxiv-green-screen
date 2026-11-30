@@ -2,7 +2,7 @@
   "Author": "Local recording workflow",
   "Name": "Green Screen / 绿幕",
   "InternalName": "RoundTableStudio",
-  "AssemblyVersion": "0.9.1.0",
+  "AssemblyVersion": "0.9.2.0",
   "DalamudApiLevel": 15,
   "CanUnloadAsync": false,
   "ApplicableVersion": "any",
