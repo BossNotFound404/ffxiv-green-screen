@@ -10,7 +10,7 @@ Windows x64 · 卫月（Dalamud）API 15
    python build.py --studio --sqpack "D:\Games\FFXIV\game\sqpack"
    ```
 
-4. 将生成的 `output/studio/RoundTable_StableStage_v0.18.pmp` 放在 DLL 旁。这个棚包提供黑、红、绿、蓝、白和中灰。已有 v0.16 棚包继续提供原五色。
+4. 将生成的 `output/studio/RoundTable_StableStage_v0.20.pmp` 放在 DLL 旁。这个棚包提供黑、红、绿、蓝、白和中灰。已有 v0.16 棚包继续提供原五色。
 5. 输入 `/xlsettings` →「实验性」→「开发插件位置」，添加本版的 `RoundTableStudio.dll`。在 `/xlplugins` 启用 **Green Screen / 绿幕**。进入旅馆房间，在普通视角输入 `/rtstudio`，点「进入摄影棚」，选择棚色，再用 OBS 录制。拍完点「退棚」返回原房间。
 
 序列录制已迁入独立的 VFX Recorder。安装后输入 `/vfxrec`，或点绿幕面板的「打开特效采集」。[特效采集项目](https://github.com/BossNotFound404/ffxiv-vfx-recorder)

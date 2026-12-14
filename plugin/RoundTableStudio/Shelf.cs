@@ -25,7 +25,7 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         "Round Table Studio - Solid Red Floor v0.11", "Round Table Studio - Projected Floors v0.12",
         "Round Table Studio - Sky and Light v0.13", "Round Table Studio - Quiet Stage v0.14",
         "Round Table Studio - Matched Stage v0.15", StagePackage.LegacyStable.Name,
-        StagePackage.LegacyGradient.Name, StagePackage.Stable.Name, StagePackage.Gradient.Name,
+        StagePackage.LegacyGradient.Name, StagePackage.PreviousStable.Name, StagePackage.PreviousGradient.Name, StagePackage.Stable.Name, StagePackage.Gradient.Name,
     };
 
     public void Import()

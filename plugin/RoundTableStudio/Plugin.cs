@@ -743,7 +743,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         RequireStudio(run);
         if (!run.SupportsColor(color))
-            throw new InvalidOperationException("当前棚包不支持该颜色。中灰棚需要 v0.18 稳定棚包或 v0.19 渐变棚包。");
+            throw new InvalidOperationException("当前棚包不支持该颜色。中灰棚需要 v0.18 或更新的六色棚包。");
         if (!temporary && export is { SceneReleased: false })
             throw new InvalidOperationException("透明导出正在换棚，请先取消拍摄。");
         applyFirstColor = false;

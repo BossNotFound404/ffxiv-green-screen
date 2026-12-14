@@ -22,12 +22,16 @@ void Check(bool value, string scenario)
 foreach (bool gradient in new[] { false, true })
 {
     var newest = gradient ? StagePackage.Gradient : StagePackage.Stable;
+    var previous = gradient ? StagePackage.PreviousGradient : StagePackage.PreviousStable;
     var original = gradient ? StagePackage.LegacyGradient : StagePackage.LegacyStable;
-    foreach (var package in new[] { newest, original })
+    foreach (var package in new[] { newest, previous, original })
         Check(package.MatchesHash(package.Hash) && package.MatchesHash(package.AlternateHash)
             && !package.MatchesHash(new string('0', 64)), "only the two known archive variants are accepted for " + package.FileName);
     Check(StagePackage.Select(gradient, [original.Name], f => f == newest.FileName) == newest,
         "a bundled current package takes precedence over an installed legacy package");
+    Check(StagePackage.Select(gradient, [previous.Name, original.Name], f => f == newest.FileName) == newest
+        && StagePackage.Select(gradient, [previous.Name, original.Name], _ => false) == previous
+        && previous.SupportsMidGray, "the earlier six-color package stays usable until the silent one is supplied");
     Check(StagePackage.Select(gradient, [newest.Name], _ => false) == newest,
         "an installed current package works without a copy beside the DLL");
     Check(StagePackage.Select(gradient, [original.Name], _ => false) == original &&
