@@ -141,3 +141,44 @@ Check(lampWrites == 2 && lamps[5909895] == externalColor && lamps[1234] == legac
 recoveredLights.RestoreLegacyLamps(knownIds, ReadLegacy, RestoreLegacy, () => journal = JsonSerializer.Serialize(recoveredLights));
 NoLampWork(JsonSerializer.Deserialize<Capture>(journal)!);
 Check(lampWrites == 2, "cleanup retries and subsequent reloads never fight renderer updates");
+
+bool Near(float a, float b, float tolerance = 0.01f) => MathF.Abs(a - b) <= tolerance;
+void Rejects(Action action, string scenario)
+{
+    try { action(); }
+    catch (InvalidOperationException) { Console.WriteLine("PASS " + scenario); return; }
+    throw new Exception(scenario);
+}
+var normal = new FoVRange(0.78f, 0.69f, 0.78f);
+var focal = new FocalLength();
+var twice = focal.FoVFor(normal, 2);
+Check(Near(twice, 0.4054f) && Near(focal.FoVFor(normal, 4), 0.2048f), "2x and 4x convert to the expected vertical angles");
+Check(Near(focal.FoVFor(normal, 1), 0.78f, 0.0001f), "1x is the angle found in the game");
+Rejects(() => focal.FoVFor(normal, 0.5f), "magnification below 1x is refused");
+Rejects(() => focal.FoVFor(normal, 9), "an angle below the supported limit is refused");
+Rejects(() => focal.FoVFor(normal, float.NaN), "a non-number is refused");
+Rejects(() => focal.Apply(new(float.NaN, 0.69f, 0.78f), twice), "an unready camera is left alone");
+Check(!focal.Active, "refused values never take ownership");
+var zoomed = focal.Apply(normal, twice);
+Check(zoomed == new FoVRange(twice, twice, twice) && Near(focal.Magnification(zoomed), 2), "apply holds the angle between equal limits");
+Check(Near(focal.FoVFor(zoomed, 4), 0.2048f), "a later magnification still counts from the original angle");
+var closer = focal.Apply(zoomed, focal.FoVFor(zoomed, 4));
+Check(focal.Restore(closer) == normal && !focal.Active, "restore returns all three original values after repeated changes");
+Check(focal.Restore(normal) == null, "a second restore has nothing to write");
+focal.Apply(normal, twice);
+var preset = new FoVRange(0.75f, 0.6f, 0.8f);
+Check(focal.Observe(preset) == null && !focal.Active && focal.Restore(preset) == null, "a preset applied by another tool is kept");
+focal.Apply(normal, twice);
+Check(focal.Observe(normal with { Current = twice }) == 0.69f && !focal.Active,
+    "our angle left under another tool's limits is brought back into them");
+
+var shot = new Framing();
+var (far, limited) = shot.DistanceFor(20, 0.78f, twice, 1.5f, 100);
+Check(Near(far, 40) && !limited, "2x keeps the subject size at twice the distance");
+var (farther, _) = shot.DistanceFor(far, twice, 0.2048f, 1.5f, 100);
+Check(Near(farther, 80, 0.1f), "4x keeps the subject size at four times the distance");
+Check(Near(shot.DistanceFor(farther, 0.2048f, 0.78f, 1.5f, 100).Distance, 20), "returning to 1x returns to the first distance");
+var (capped, wasLimited) = shot.DistanceFor(40, 0.78f, 0.2048f, 1.5f, 100);
+Check(capped == 100 && wasLimited, "the distance stops at the supported maximum and reports it");
+Check(Near(shot.DistanceFor(capped, 0.2048f, 0.78f, 1.5f, 100).Distance, 40), "a capped distance still returns to the first distance");
+Check(Near(shot.DistanceFor(30, 0.78f, twice, 1.5f, 100).Distance, 60), "a scrolled distance starts a new framing");

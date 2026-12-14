@@ -46,12 +46,20 @@ public sealed partial class Plugin : IDalamudPlugin
     private Capture? returnAfterModelRestore;
     private readonly HyperboreaStudio travel;
     private readonly CameraDistance camera = new();
+    private readonly CameraFocus focus = new();
+    private readonly Framing framing = new();
     private CameraRange? shownCamera;
+    private FoVRange? shownFoV;
     private bool? shownFreecam;
     private float requestedDistance = 30;
+    private float requestedMagnification = 2;
+    private bool keepFraming = true;
     private float requestedOpacity = 0.01f;
     private bool applyFirstColor;
     private bool resumeExtendedRange;
+    private float? resumeDistance;
+    private float? resumeFoV;
+    private long freecamSeen;
     private bool setPitchOnEntry;
     private bool positionOnEntry;
     private long positionDeadline;
@@ -240,7 +248,7 @@ public sealed partial class Plugin : IDalamudPlugin
         applyFirstColor = true;
         exportNotice = "";
         exportDirectory = null;
-        resumeExtendedRange = false;
+        ForgetSavedShot();
         setPitchOnEntry = true;
         if (config.UseSpawn) requestedPosition = entryPosition;
         journey = Journey.Ready;
@@ -500,7 +508,7 @@ public sealed partial class Plugin : IDalamudPlugin
         if (export?.SceneReleased != false && exportOpacity.Active) exportOpacity.Observe(Character);
         if (switchRequested is bool switching && Environment.TickCount64 >= switchDeadline)
             SwitchFailed(switching, new InvalidOperationException("Hyperborea 开关操作超时。"));
-        if (opacity.Active || camera.HasChanges || nameplate.Hidden || freecam.Owned || targetModel.IsActive) Act(ObserveShot);
+        if (opacity.Active || camera.HasChanges || focus.HasChanges || nameplate.Hidden || freecam.Owned || targetModel.IsActive) Act(ObserveShot);
         if ((config.Pending == null && import == null && localMap == null) || Environment.TickCount64 < nextTick) return;
         nextTick = Environment.TickCount64 + (showShooting && open ? 80 : 350);
         if (import.HasValue) { Act(WaitForImport); return; }
@@ -515,6 +523,8 @@ public sealed partial class Plugin : IDalamudPlugin
             shownLight = showShooting && gameConfig.TryGet(SystemConfigOption.CharaLight, out uint value) ? value : null;
             shownFreecam = showShooting ? freecam.Read() : null;
             shownCamera = showShooting && shownFreecam != true ? CameraDistance.Read() : null;
+            shownFoV = showShooting ? CameraFocus.Read() : null;
+            if (shownFreecam == true) freecamSeen = Environment.TickCount64;
             shownOpacity = showShooting ? opacity.Read(character) : null;
             shownPosition = showShooting ? objects.LocalPlayer?.Position : null;
             shownTarget = showShooting ? targetModel.CurrentTargetName : null;
@@ -602,16 +612,46 @@ public sealed partial class Plugin : IDalamudPlugin
 
     private void ApplyCameraSettings()
     {
-        if (resumeExtendedRange && shownCamera.HasValue && shownFreecam != true)
+        // Cammy applies its own preset on the update after its free camera closes.
+        if (Environment.TickCount64 - freecamSeen < 500) return;
+        if (shownCamera.HasValue && shownFreecam != true
+            && (resumeExtendedRange || resumeDistance.HasValue || resumeFoV.HasValue))
         {
-            resumeExtendedRange = false;
-            Act(camera.Enable);
+            var (extended, distance, fov) = (resumeExtendedRange, resumeDistance, resumeFoV);
+            ForgetSavedShot();
+            Act(() =>
+            {
+                if (extended || distance > CameraDistance.Read()?.Maximum) camera.Enable();
+                if (distance is { } previous) camera.SetDistance(previous);
+                if (fov is { } angle) focus.Set(angle);
+            });
         }
         if (setPitchOnEntry && shownCamera.HasValue && shownFreecam != true)
         {
             setPitchOnEntry = false;
             Act(camera.EnablePitch);
         }
+    }
+
+    private void ForgetSavedShot()
+    {
+        resumeExtendedRange = false;
+        resumeDistance = resumeFoV = null;
+    }
+
+    private void Magnify(float magnification)
+    {
+        var next = focus.FoVFor(magnification);
+        if (keepFraming && freecam.Read() != true && CameraFocus.Read() is { } live && CameraDistance.Read() is { } range)
+        {
+            var (distance, limited) = framing.DistanceFor(range.Current, live.Current, next,
+                range.Minimum, Math.Max(CameraDistance.ExtendedMaximum, range.Maximum));
+            if (distance > range.Maximum) camera.Enable();
+            camera.SetDistance(distance);
+            if (limited) cameraNotice = $"镜头已到可用的视距 {distance:0.#}，特效大小会有变化。";
+        }
+        if (magnification == 1) focus.Restore();
+        else focus.Set(next);
     }
 
     private bool CanShootInStudio(Capture run) => !InDuty && !client.IsGPosing && !ChangingArea && verified
@@ -661,6 +701,7 @@ public sealed partial class Plugin : IDalamudPlugin
         }
         if (export?.SceneReleased != false && !exportOpacity.Active) opacity.Observe(character);
         camera.Observe();
+        focus.Observe();
         freecam.Observe();
     }
 
@@ -691,6 +732,8 @@ public sealed partial class Plugin : IDalamudPlugin
             freecam.Restore();
         opacity.Restore(Character);
         camera.Restore();
+        focus.Restore();
+        framing.Forget();
     }
 
     private bool CanRestoreStudioScene(Capture run) => !ChangingArea && !InDuty
@@ -815,6 +858,34 @@ public sealed partial class Plugin : IDalamudPlugin
         Save();
     }
 
+    private void DrawFocus(Capture run)
+    {
+        if (shownFoV is not { } live) return;
+        void Apply(float value) => FromPanel(() =>
+        {
+            RequireShooting(run);
+            cameraNotice = "";
+            try { Magnify(value); }
+            catch (InvalidOperationException e) { cameraNotice = e.Message; }
+            nextTick = 0;
+        });
+        ImGui.TextUnformatted($"焦距放大 {focus.Magnification(live):0.0} 倍　视角 {live.Current * 180 / MathF.PI:0.0}°（FoV {live.Current:0.000}）");
+        if (ImGui.Button("1 倍（还原）")) Apply(1);
+        ImGui.SameLine();
+        if (ImGui.Button("2 倍")) Apply(2);
+        ImGui.SameLine();
+        if (ImGui.Button("4 倍")) Apply(4);
+        ImGui.SetNextItemWidth(110);
+        ImGui.InputFloat("指定倍率", ref requestedMagnification, 0.5f, 1, "%.1f");
+        ImGui.SameLine();
+        if (ImGui.Button("应用倍率")) Apply(requestedMagnification);
+        ImGui.BeginDisabled(shownFreecam == true);
+        ImGui.Checkbox("保持画面大小（自动调整视距）", ref keepFraming);
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("勾选后，放大的同时把镜头拉远，特效大小不变、透视变小。\n取消勾选则只放大。自由镜头请自己移动机位。\n有的特效在镜头太远时会缺少一部分，请先对比远近两个机位。");
+    }
+
     private void DrawShot(Capture run)
     {
         if (!ImGui.TreeNode("拍摄设置")) return;
@@ -827,24 +898,32 @@ public sealed partial class Plugin : IDalamudPlugin
             ImGui.SameLine();
             if (ImGui.Button("应用距离")) FromCameraPanel(run, () => camera.SetDistance(requestedDistance));
             ImGui.SameLine();
-            if (ImGui.Button("还原视距")) FromCameraPanel(run, () => { resumeExtendedRange = false; camera.RestoreDistance(); });
-            if (cameraNotice.Length != 0) ImGui.TextWrapped(cameraNotice);
+            if (ImGui.Button("还原视距")) FromCameraPanel(run, () => { ForgetSavedShot(); camera.RestoreDistance(); });
         }
+        DrawFocus(run);
+        if (cameraNotice.Length != 0) ImGui.TextWrapped(cameraNotice);
         ImGui.BeginDisabled(!shownFreecam.HasValue);
         var enableFreecam = shownFreecam != true;
         if (ImGui.Button(enableFreecam ? "开启 Freecam" : "关闭 Freecam"))
             FromPanel(() =>
             {
                 RequireShooting(run);
-                if (enableFreecam && freecam.Read() == false)
+                var opening = enableFreecam && freecam.Read() == false;
+                if (opening)
                 {
                     // Cammy installs a separate preset. Return the world camera to
                     // its baseline before it saves that preset's initial values.
+                    if (camera.Enabled || camera.HasDistance) resumeDistance = CameraDistance.Read()?.Current;
+                    resumeFoV = focus.Applied ?? resumeFoV;
                     resumeExtendedRange |= camera.Enabled;
                     camera.Restore();
+                    focus.Restore();
                 }
                 setPitchOnEntry = true;
+                freecamSeen = Environment.TickCount64;
                 freecam.Set(enableFreecam);
+                // The free camera has its own limits, which it replaces when it closes.
+                if (opening && resumeFoV is { } angle) focus.Set(angle);
                 cameraNotice = "";
                 nextTick = 0;
             });

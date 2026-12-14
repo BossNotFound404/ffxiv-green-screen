@@ -21,6 +21,7 @@ internal sealed unsafe class CameraDistance
 
     internal bool Enabled { get; private set; }
     internal bool PitchEnabled { get; private set; }
+    internal bool HasDistance => originalDistance.HasValue;
     internal bool HasChanges => Enabled || originalDistance.HasValue || PitchEnabled
         || originalPitchMinimum.HasValue || originalPitchMaximum.HasValue;
 
