@@ -20,6 +20,7 @@ public sealed class StudioConfig : IPluginConfiguration
     public float SpawnX { get; set; }
     public float SpawnY { get; set; }
     public float SpawnZ { get; set; }
+    public bool MuteEnvironmentSound { get; set; } = true;
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -53,7 +54,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private bool? shownFreecam;
     private float requestedDistance = 30;
     private float requestedMagnification = 2;
-    private bool keepFraming = true;
+    private bool keepFraming;
     private float requestedOpacity = 0.01f;
     private bool applyFirstColor;
     private bool resumeExtendedRange;
@@ -75,6 +76,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private long travelDeadline;
     private bool open;
     private bool neutralToplights;
+    private bool neutralLamps;
     private bool verified;
     private long verifyUntil;
     private long nextTick;
@@ -344,6 +346,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (localMap == null) RestoreShot();
         RestoreLight(run);
+        RestoreEnvironmentSound(run);
         if (!run.ShelfReleased)
         {
             shelf.Release(run.Collection, run.Mod);
@@ -478,6 +481,7 @@ public sealed partial class Plugin : IDalamudPlugin
         run.Closing = true;
         Save();
         RestoreLight(run);
+        RestoreEnvironmentSound(run);
         RestoreInStudio(run);
         if (run.ShouldRelease(Layout, Character) || LostStudioLayout(run, Layout))
         {
@@ -590,6 +594,11 @@ public sealed partial class Plugin : IDalamudPlugin
                 }
                 Stage.ToggleAmbient(false);
             }
+            if (showColors && neutralLamps)
+                run.NeutralizeLamps(Stage.NeutralLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+            if (showColors && config.MuteEnvironmentSound && !run.EnvironmentSoundChecked
+                && gameConfig.TryGet(SystemConfigOption.IsSndEnv, out uint environment))
+                run.MuteEnvironmentSound(environment, Save, value => gameConfig.Set(SystemConfigOption.IsSndEnv, value));
         });
     }
 
@@ -790,6 +799,15 @@ public sealed partial class Plugin : IDalamudPlugin
         if (ReferenceEquals(run, config.Pending)) Save();
     }
 
+    private void RestoreEnvironmentSound(Capture run)
+    {
+        if (!run.PriorEnvironmentSound.HasValue) return;
+        if (!gameConfig.TryGet(SystemConfigOption.IsSndEnv, out uint current))
+            throw new InvalidOperationException("正在等待恢复游戏环境音。");
+        run.RestoreEnvironmentSound(current, value => gameConfig.Set(SystemConfigOption.IsSndEnv, value));
+        if (ReferenceEquals(run, config.Pending)) Save();
+    }
+
     private void Act(Action action)
     {
         try { action(); }
@@ -836,6 +854,10 @@ public sealed partial class Plugin : IDalamudPlugin
             ImGui.InputFloat3("出生点 X / Y / Z", ref entryPosition);
             if (ImGui.IsItemDeactivatedAfterEdit()) FromPanel(SavePosition);
         }
+        var mute = config.MuteEnvironmentSound;
+        if (ImGui.Checkbox("棚内静音游戏环境音", ref mute)) { config.MuteEnvironmentSound = mute; Save(); }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("进棚时勾上游戏声音设置里的“环境音”静音，退棚恢复原设置。特效音效不受影响。\n进棚前已经静音的，退棚后保持静音。");
         ImGui.Checkbox(Shelf.NeutralToplights, ref neutralToplights);
         var singlePassSky = shelf.UseSinglePassSky;
         if (ImGui.Checkbox("试用天幕渐变修正", ref singlePassSky)) FromPanel(() =>
@@ -880,10 +902,19 @@ public sealed partial class Plugin : IDalamudPlugin
         ImGui.SameLine();
         if (ImGui.Button("应用倍率")) Apply(requestedMagnification);
         ImGui.BeginDisabled(shownFreecam == true);
-        ImGui.Checkbox("保持画面大小（自动调整视距）", ref keepFraming);
+        ImGui.Checkbox("放大时同时拉远镜头（特效大小不变）", ref keepFraming);
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("勾选后，放大的同时把镜头拉远，特效大小不变、透视变小。\n取消勾选则只放大。自由镜头请自己移动机位。\n有的特效在镜头太远时会缺少一部分，请先对比远近两个机位。");
+            ImGui.SetTooltip("不勾选：只放大画面，镜头位置不变。\n勾选：放大的同时把镜头拉远，特效大小不变、透视变小。自由镜头里不可用。\n有的特效在镜头太远时会缺少一部分，请先对比远近两个机位。");
+        if (ImGui.Button("垂直俯视")) FromPanel(() =>
+        {
+            RequireShooting(run);
+            cameraNotice = "";
+            var free = freecam.Read() == true;
+            if (!free && !camera.PitchEnabled) camera.EnablePitch();
+            CameraFocus.LookStraightDown(free);
+        });
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("把镜头转到正下方。普通镜头和自由镜头都可用。");
     }
 
     private void DrawShot(Capture run)
@@ -1009,6 +1040,19 @@ public sealed partial class Plugin : IDalamudPlugin
                     status = "下次进棚将回到这个站位。";
                 });
             }
+        }
+        if (localMap == null)
+        {
+            var neutral = neutralLamps;
+            if (ImGui.Checkbox("中性白光（场景灯改为白色）", ref neutral)) FromPanel(() =>
+            {
+                RequireStudio(run);
+                neutralLamps = neutral;
+                if (neutral) run.NeutralizeLamps(Stage.NeutralLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+                else run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+            });
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("把场地原有的彩色灯（包括中央的青绿色顶灯）临时改成同样亮度的白光，退棚后恢复。\n会影响受灯光照亮的特效颜色，录制前后请保持同一设置。");
         }
         if (shownLight.HasValue && ImGui.TreeNode("游戏角色照明"))
         {
@@ -1145,6 +1189,7 @@ public sealed partial class Plugin : IDalamudPlugin
         RestoreShot();
         if (config.Pending is not { } run) return;
         RestoreLight(run);
+        RestoreEnvironmentSound(run);
         try
         {
             if (run.AwaitingArrival(Layout, Environment.TickCount64) || journey == Journey.Returning && Layout == 0)

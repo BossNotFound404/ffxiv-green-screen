@@ -14,8 +14,14 @@ internal static unsafe class Stage
         [("黑", 47), ("白", 46), ("中灰", 44), ("红", 45), ("绿", 48), ("蓝", 56)];
     private static readonly (byte Weather, uint Instance)[] Backdrops =
         [(47, 5837159), (45, 5837160), (48, 5837161), (56, 6051359)];
-    public static readonly uint[] LegacyLamps =
-        [5912930, 5909895, 5759859, 5912939, 5912803, 5939535, 5939539, 6068901];
+    // The overhead spots of each color, then the lamps that stay on with the floor in
+    // every color: the cyan-green center spot, eight red spots and eight cyan plane lights.
+    public static readonly uint[] NeutralLamps =
+        [5912939, 5912803, 5939535, 5939539, 6068901, 5759859,
+         5898090, 5898092, 5898093, 5898094, 5898095, 5898097, 5898166, 5898167,
+         5898544, 5898549, 5898552, 5898553, 5898556, 5898557, 5898558, 5898559];
+    // v0.3 also blacked out the two floor uplights. Restore covers all of them.
+    public static readonly uint[] LegacyLamps = [5912930, 5909895, .. NeutralLamps];
 
     public static uint LoadedTerritory() => LoadedLayout().Territory;
 

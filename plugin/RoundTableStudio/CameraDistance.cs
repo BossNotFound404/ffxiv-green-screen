@@ -8,7 +8,7 @@ internal readonly record struct CameraRange(float Current, float Minimum, float 
 internal sealed unsafe class CameraDistance
 {
     internal const float ExtendedMaximum = 100f;
-    private const float PitchLimit = 1.569f;
+    internal const float PitchLimit = 1.569f;
 
     // Only compare this identity to the live world camera. Never follow a saved pointer.
     private nint owner;

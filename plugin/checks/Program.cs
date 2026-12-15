@@ -146,6 +146,56 @@ recoveredLights.RestoreLegacyLamps(knownIds, ReadLegacy, RestoreLegacy, () => jo
 NoLampWork(JsonSerializer.Deserialize<Capture>(journal)!);
 Check(lampWrites == 2, "cleanup retries and subsequent reloads never fight renderer updates");
 
+var quiet = new Capture();
+uint envSound = 0;
+int envWrites = 0;
+void SetEnv(uint value) { envSound = value; envWrites++; }
+quiet.MuteEnvironmentSound(envSound, () => journal = JsonSerializer.Serialize(quiet), SetEnv);
+Check(envSound == 1 && JsonSerializer.Deserialize<Capture>(journal)!.PriorEnvironmentSound == 0, "environment sound is muted after the journal records the original");
+quiet.MuteEnvironmentSound(0, () => { }, SetEnv);
+Check(envWrites == 1, "a sound the player turned back on during the visit is not muted again");
+var reloaded = JsonSerializer.Deserialize<Capture>(journal)!;
+reloaded.RestoreEnvironmentSound(envSound, SetEnv);
+Check(envSound == 0 && reloaded.PriorEnvironmentSound == null, "a journal from a crashed session restores the sound");
+var alreadyQuiet = new Capture();
+alreadyQuiet.MuteEnvironmentSound(1, () => { }, SetEnv);
+alreadyQuiet.RestoreEnvironmentSound(1, SetEnv);
+Check(envWrites == 2 && envSound == 0, "a mute set before entering is left as it was");
+var changed = new Capture();
+envSound = 0;
+changed.MuteEnvironmentSound(envSound, () => { }, SetEnv);
+envSound = 0;
+changed.RestoreEnvironmentSound(envSound, SetEnv);
+Check(envWrites == 3 && envSound == 0, "a value changed by the player in the studio is kept");
+try { new Capture().MuteEnvironmentSound(0, () => throw new IOException(), SetEnv); throw new Exception("unsaved mute applied"); }
+catch (IOException) { Check(envWrites == 3, "nothing is muted when the journal cannot be saved"); }
+
+var lit = new Capture();
+var scene = new Dictionary<uint, LampColor> { [1] = new(0.71f, 1, 0.99f), [2] = new(0.5f, 0.5f, 0.5f), [5912930] = new(0, 1, 0) };
+int sceneWrites = 0;
+LampColor? ReadScene(uint id) => scene.TryGetValue(id, out var c) ? c : null;
+void WriteScene(uint id, LampColor c) { scene[id] = c; sceneWrites++; }
+lit.NeutralizeLamps([1, 2, 3], ReadScene, WriteScene, () => journal = JsonSerializer.Serialize(lit));
+var cyan = new LampColor(0.71f, 1, 0.99f);
+Check(scene[1] == cyan.LegacyNeutral(1) && scene[1].R == scene[1].G && sceneWrites == 1 && scene[2] == new LampColor(0.5f, 0.5f, 0.5f),
+    "a colored lamp turns gray and an already white lamp or an unloaded one is untouched");
+Check(MathF.Abs(scene[1].R - (0.2126f * 0.71f + 0.7152f + 0.0722f * 0.99f)) < 1e-5f, "the gray keeps the lamp's luminance");
+Check(JsonSerializer.Deserialize<Capture>(journal)!.OriginalLamps[1] == cyan, "the original color is in the journal before the lamp changes");
+lit.NeutralizeLamps([1, 2, 3], ReadScene, WriteScene, () => throw new Exception("saved without changes"));
+Check(sceneWrites == 1, "repeated ticks do nothing while the lamps stay gray");
+var red = new LampColor(1, 0.54f, 0.53f);
+scene[1] = red;
+lit.NeutralizeLamps([1], ReadScene, WriteScene, () => { });
+Check(scene[1] == red.LegacyNeutral(1) && lit.OriginalLamps[1] == red, "a color set again by the game becomes the new original");
+lit.RestoreLegacyLamps(new uint[] { 1, 2, 3 }, ReadScene, WriteScene, () => { });
+Check(scene[1] == red && lit.OriginalLamps.Count == 0, "turning the option off restores the latest original");
+try
+{
+    new Capture().NeutralizeLamps([1], ReadScene, WriteScene, () => throw new IOException());
+    throw new Exception("unsaved lamp changed");
+}
+catch (IOException) { Check(scene[1] == red, "no lamp changes when the journal cannot be saved"); }
+
 bool Near(float a, float b, float tolerance = 0.01f) => MathF.Abs(a - b) <= tolerance;
 void Rejects(Action action, string scenario)
 {

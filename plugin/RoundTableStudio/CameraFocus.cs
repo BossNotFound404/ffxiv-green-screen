@@ -36,6 +36,17 @@ internal sealed unsafe class CameraFocus
         Write(camera, next);
     }
 
+    // Points the camera straight down. Cammy's free camera stops at 89.3 degrees, so its
+    // lower limit is widened as well; Cammy restores its own limits when it closes.
+    internal static void LookStraightDown(bool freeCamera)
+    {
+        var camera = WorldCamera(activeOnly: true);
+        if (camera == null || !float.IsFinite(camera->DirVMin) || !float.IsFinite(camera->DirV))
+            throw new InvalidOperationException("请切回普通第三人称镜头或自由镜头。");
+        if (freeCamera && camera->DirVMin > -CameraDistance.PitchLimit) camera->DirVMin = -CameraDistance.PitchLimit;
+        camera->DirV = camera->DirVMin;
+    }
+
     internal void Observe() => Reconcile(WorldCamera(activeOnly: false));
 
     internal void Restore()

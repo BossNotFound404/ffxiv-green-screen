@@ -33,6 +33,9 @@ public sealed class Capture
     public bool MutedAmbient { get; set; }
     public uint? PriorLight { get; set; }
     public uint? AppliedLight { get; set; }
+    // The game's own "environment sound" mute. Kept across restarts until restored.
+    public bool EnvironmentSoundChecked { get; set; }
+    public uint? PriorEnvironmentSound { get; set; }
     // Populated only when recovering a v0.3 recording in the same game process.
     public Dictionary<uint, LampColor> OriginalLamps { get; set; } = new();
 
@@ -49,6 +52,30 @@ public sealed class Capture
         OriginalLamps = new();
         try { save(); }
         catch { OriginalLamps = originals; throw; }
+    }
+
+    // Turns each loaded lamp to a gray of the same luminance. A color the game sets later,
+    // such as after a backdrop change, becomes the new original. The journal is saved
+    // before any lamp changes so that a restore never loses an original color.
+    public void NeutralizeLamps(IEnumerable<uint> ids, Func<uint, LampColor?> read,
+        Action<uint, LampColor> write, Action save)
+    {
+        var pending = new List<(uint Id, LampColor Neutral)>();
+        var originals = new Dictionary<uint, LampColor>(OriginalLamps);
+        foreach (var id in ids)
+        {
+            if (read(id) is not { } current) continue;
+            if (originals.TryGetValue(id, out var original) && current == original.LegacyNeutral(id)) continue;
+            if (current == current.LegacyNeutral(id)) continue;
+            originals[id] = current;
+            pending.Add((id, current.LegacyNeutral(id)));
+        }
+        if (pending.Count == 0) return;
+        var previous = OriginalLamps;
+        OriginalLamps = originals;
+        try { save(); }
+        catch { OriginalLamps = previous; throw; }
+        foreach (var (id, neutral) in pending) write(id, neutral);
     }
 
     public bool CanShoot(uint layout, ulong character) =>
@@ -100,6 +127,25 @@ public sealed class Capture
         try { persist(); }
         catch { (PriorLight, AppliedLight) = previous; throw; }
         apply(value);
+    }
+
+    // Mutes once per visit. A later change by the player is theirs and is not repeated.
+    public void MuteEnvironmentSound(uint current, Action persist, Action<uint> apply)
+    {
+        if (EnvironmentSoundChecked) return;
+        EnvironmentSoundChecked = true;
+        if (current != 0) { persist(); return; }
+        PriorEnvironmentSound = current;
+        try { persist(); }
+        catch { PriorEnvironmentSound = null; EnvironmentSoundChecked = false; throw; }
+        apply(1);
+    }
+
+    // Restores only our own mute, and leaves a value the player has since changed.
+    public void RestoreEnvironmentSound(uint current, Action<uint> apply)
+    {
+        if (PriorEnvironmentSound is { } prior && current == 1) apply(prior);
+        PriorEnvironmentSound = null;
     }
 
     public void RestoreLight(uint current, Action<uint> apply)
