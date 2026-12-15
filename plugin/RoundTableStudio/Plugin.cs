@@ -77,6 +77,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private bool open;
     private bool neutralToplights;
     private bool neutralLamps;
+    private long lampReportAt;
     private bool verified;
     private long verifyUntil;
     private long nextTick;
@@ -431,6 +432,7 @@ public sealed partial class Plugin : IDalamudPlugin
         if (LocalMapsEnabled && !CanRestoreStudioScene(run)) return;
         if (run.OriginalLamps.Count > 0)
             run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+        Stage.RestoreLayoutLamps();
         if (run.MutedAmbient)
         {
             Stage.ToggleAmbient(true);
@@ -594,8 +596,12 @@ public sealed partial class Plugin : IDalamudPlugin
                 }
                 Stage.ToggleAmbient(false);
             }
-            if (showColors && neutralLamps)
-                run.NeutralizeLamps(Stage.NeutralLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+            if (showColors && neutralLamps) NeutralizeLamps(run);
+            if (lampReportAt != 0 && Environment.TickCount64 >= lampReportAt)
+            {
+                lampReportAt = 0;
+                ReportLamps("开关 3 秒后");
+            }
             if (showColors && config.MuteEnvironmentSound && !run.EnvironmentSoundChecked
                 && gameConfig.TryGet(SystemConfigOption.IsSndEnv, out uint environment))
                 run.MuteEnvironmentSound(environment, Save, value => gameConfig.Set(SystemConfigOption.IsSndEnv, value));
@@ -797,6 +803,20 @@ public sealed partial class Plugin : IDalamudPlugin
             throw new InvalidOperationException("正在等待恢复角色照明。");
         run.RestoreLight(current, ApplyLight);
         if (ReferenceEquals(run, config.Pending)) Save();
+    }
+
+    private void NeutralizeLamps(Capture run)
+    {
+        run.NeutralizeLamps(Stage.NeutralLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+        foreach (var id in Stage.NeutralLamps) Stage.NeutralizeLayoutLamp(id);
+    }
+
+    // Diagnostic lines for the game test of the neutral light.
+    private void ReportLamps(string moment)
+    {
+        var position = objects.LocalPlayer?.Position.ToString() ?? "未知";
+        log.Information("[中性白光] {Moment}，角色位置 {Position}", moment, position);
+        foreach (var id in Stage.NeutralLamps) log.Information("[中性白光]   {Lamp}", Stage.DescribeLamp(id));
     }
 
     private void RestoreEnvironmentSound(Capture run)
@@ -1047,9 +1067,16 @@ public sealed partial class Plugin : IDalamudPlugin
             if (ImGui.Checkbox("中性白光（场景灯改为白色）", ref neutral)) FromPanel(() =>
             {
                 RequireStudio(run);
+                ReportLamps(neutral ? "开启中性白光之前" : "关闭中性白光之前");
                 neutralLamps = neutral;
-                if (neutral) run.NeutralizeLamps(Stage.NeutralLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
-                else run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+                if (neutral) NeutralizeLamps(run);
+                else
+                {
+                    run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+                    Stage.RestoreLayoutLamps();
+                }
+                ReportLamps(neutral ? "开启中性白光之后" : "关闭中性白光之后");
+                lampReportAt = Environment.TickCount64 + 3000;
             });
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("把场地原有的彩色灯（包括中央的青绿色顶灯）临时改成同样亮度的白光，退棚后恢复。\n会影响受灯光照亮的特效颜色，录制前后请保持同一设置。");

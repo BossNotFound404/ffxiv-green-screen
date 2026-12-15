@@ -16,12 +16,14 @@ internal static unsafe class Stage
         [(47, 5837159), (45, 5837160), (48, 5837161), (56, 6051359)];
     // The overhead spots of each color, then the lamps that stay on with the floor in
     // every color: the cyan-green center spot, eight red spots and eight cyan plane lights.
+    // The two floor plane lights come first. Their neutral is off, as in v0.3: the
+    // green one under the center (80 x 80) was meant to stay at zero gain in mid-gray.
     public static readonly uint[] NeutralLamps =
-        [5912939, 5912803, 5939535, 5939539, 6068901, 5759859,
+        [5912930, 5909895, 5912939, 5912803, 5939535, 5939539, 6068901, 5759859,
          5898090, 5898092, 5898093, 5898094, 5898095, 5898097, 5898166, 5898167,
          5898544, 5898549, 5898552, 5898553, 5898556, 5898557, 5898558, 5898559];
     // v0.3 also blacked out the two floor uplights. Restore covers all of them.
-    public static readonly uint[] LegacyLamps = [5912930, 5909895, .. NeutralLamps];
+    public static readonly uint[] LegacyLamps = NeutralLamps;
 
     public static uint LoadedTerritory() => LoadedLayout().Territory;
 
@@ -118,6 +120,50 @@ internal static unsafe class Stage
         var lamp = (LightLayoutInstance*)world->GetLayoutInstance(InstanceType.Light, id);
         if (lamp == null || lamp->Layout != world->ActiveLayout || lamp->GraphicsObject == null) return null;
         return lamp->GraphicsObject->RenderLight;
+    }
+
+    private static LightLayoutInstance* FindLayoutLamp(uint id)
+    {
+        if (LoadedTerritory() != Territory) return null;
+        var world = LayoutWorld.Instance();
+        var lamp = (LightLayoutInstance*)world->GetLayoutInstance(InstanceType.Light, id);
+        return lamp == null || lamp->Layout != world->ActiveLayout ? null : lamp;
+    }
+
+    // The layout instance keeps its own copy of the color, which the game may copy to the
+    // renderer again. Runtime only: it disappears with the loaded studio.
+    private static readonly Dictionary<uint, (System.Numerics.Vector4 Original, System.Numerics.Vector4 Applied)> layoutColors = new();
+
+    public static void NeutralizeLayoutLamp(uint id)
+    {
+        var lamp = FindLayoutLamp(id);
+        if (lamp == null) return;
+        var c = lamp->Color;
+        if (layoutColors.TryGetValue(id, out var known) && c.Equals(known.Applied)) return;
+        var gray = new LampColor(c.X, c.Y, c.Z).LegacyNeutral(id);
+        var applied = new System.Numerics.Vector4(gray.R, gray.G, gray.B, c.W);
+        if (applied.Equals(c)) return;
+        layoutColors[id] = (c, applied);
+        lamp->Color = applied;
+    }
+
+    public static void RestoreLayoutLamps()
+    {
+        foreach (var (id, (original, applied)) in layoutColors)
+            if (FindLayoutLamp(id) is var lamp && lamp != null && lamp->Color.Equals(applied)) lamp->Color = original;
+        layoutColors.Clear();
+    }
+
+    public static string DescribeLamp(uint id)
+    {
+        var layout = FindLayoutLamp(id);
+        if (layout == null) return $"{id} 未载入";
+        var render = layout->GraphicsObject == null ? null : layout->GraphicsObject->RenderLight;
+        var l = layout->Color;
+        if (render == null) return $"{id} 类型{(int)layout->LightType} 布局色({l.X:0.###},{l.Y:0.###},{l.Z:0.###},{l.W:0.###}) 无渲染对象";
+        var c = render->Color;
+        return $"{id} 类型{(int)layout->LightType} 布局色({l.X:0.###},{l.Y:0.###},{l.Z:0.###},{l.W:0.###}) " +
+            $"渲染色({c.X:0.###},{c.Y:0.###},{c.Z:0.###}) 强度{render->Intensity:0.###} 范围{render->Range:0.#} 标志{(int)render->LightFlags}";
     }
 
     public static LampColor? ReadLegacyLamp(uint id)
