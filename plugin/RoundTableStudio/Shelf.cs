@@ -11,6 +11,7 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
     private string PackagePath(string file) => Path.Combine(pi.AssemblyLocation.DirectoryName!, file);
     private StagePackage Package(IEnumerable<string> installed) =>
         StagePackage.Select(UseSinglePassSky, installed, file => File.Exists(PackagePath(file)));
+    internal const string NeutralFill = "中性补光";
     internal const string NeutralToplights = "四色中性顶灯（试验）";
     private const string Source = "RoundTableStudio";
     private const int Key = -1381258068;
@@ -88,18 +89,17 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         }
         var options = current?.Settings.ToDictionary(k => k.Key, k => (IReadOnlyList<string>)k.Value)
             ?? new Dictionary<string, IReadOnlyList<string>>();
-        if (neutralToplights) options["人物灯光"] = new[] { NeutralToplights };
+        // Always choose a neutral environment. A setting saved for this pack, or kept by
+        // Penumbra from an earlier pack, could otherwise select the original green ambient.
+        options["人物灯光"] = new[] { neutralToplights ? NeutralToplights : NeutralFill };
         var result = pi.GetIpcSubscriber<Guid, string, string, (bool, bool, int, Options), string, int, int>(
             "Penumbra.SetTemporaryModSettings.V5").InvokeFunc(id, mod, "", (false, true, priority, options), Source, Key);
         Check(result, "临时启用棚包");
-        if (neutralToplights)
-        {
-            var saved = Query(id, mod);
-            Check(saved.Code, "核对本次灯光选项");
-            if (saved.Settings == null || !saved.Settings.Value.Item4.TryGetValue("人物灯光", out var selected)
-                || !selected.Contains(NeutralToplights))
-                throw new InvalidOperationException("四色中性顶灯未生效，请核对棚包是否完整。");
-        }
+        var saved = Query(id, mod);
+        Check(saved.Code, "核对本次灯光选项");
+        if (saved.Settings == null || !saved.Settings.Value.Item4.TryGetValue("人物灯光", out var selected)
+            || !selected.Contains(neutralToplights ? NeutralToplights : NeutralFill))
+            throw new InvalidOperationException("中性灯光选项未生效，请核对棚包是否完整。");
     }
 
     public void Verify(string mod, bool supportsMidGray)
@@ -136,6 +136,10 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
                 throw new InvalidOperationException($"棚包未生效，请检查 Penumbra 总开关及旧棚包的优先级。（{Path.GetFileName(gamePath)}）");
         }
     }
+
+    // Diagnostic: the file Penumbra serves for the studio environment.
+    public string ResolvedEnvironment() => pi.GetIpcSubscriber<string, string>("Penumbra.ResolveDefaultPath")
+        .InvokeFunc("bgcommon/env/global/ex1_genv/genv_abr_a2/genv_a2_fld/genv_a2fb.envb");
 
     public void Release(Guid id, string mod)
     {

@@ -577,6 +577,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 (!LocalMapsEnabled || !ChangingArea && !client.IsGPosing && travel.MatchesStudio(run.Inn, run.HyperOrigin)))
             {
                 shelf.Verify(run.Mod, run.SupportsMidGray);
+                log.Information("[中性白光] 棚内环境文件：{File}", shelf.ResolvedEnvironment());
                 run.SeenStudio = true;
                 if (LocalMapsEnabled) run.StudioLayout = (long)Stage.LoadedLayout().Address;
                 journey = Journey.Ready;
