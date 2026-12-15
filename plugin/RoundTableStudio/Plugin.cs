@@ -21,7 +21,9 @@ public sealed class StudioConfig : IPluginConfiguration
     public float SpawnY { get; set; }
     public float SpawnZ { get; set; }
     public bool MuteEnvironmentSound { get; set; } = true;
-    public bool NeutralEnvironment { get; set; }
+    // Version 2 turned both neutral options on, including for settings saved while they were off.
+    public bool NeutralEnvironment { get; set; } = true;
+    public bool NeutralLamps { get; set; } = true;
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -77,7 +79,6 @@ public sealed partial class Plugin : IDalamudPlugin
     private long travelDeadline;
     private bool open;
     private bool neutralToplights;
-    private bool neutralLamps;
     private long lampReportAt;
     private bool verified;
     private long verifyUntil;
@@ -121,6 +122,12 @@ public sealed partial class Plugin : IDalamudPlugin
         this.gameConfig = gameConfig;
         shelf = new Shelf(pi);
         config = (StudioConfig?)pi.GetPluginConfig() ?? new();
+        if (config.Version < 2)
+        {
+            (config.NeutralEnvironment, config.NeutralLamps, config.Version) = (true, true, 2);
+            try { Save(); }
+            catch (Exception e) { log.Warning(e, "Could not save the studio settings"); }
+        }
         entryPosition = new(config.SpawnX, config.SpawnY, config.SpawnZ);
         requestedPosition = entryPosition;
         if (config.Pending is { } recovery)
@@ -598,7 +605,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 }
                 Stage.ToggleAmbient(false);
             }
-            if (showColors && neutralLamps) NeutralizeLamps(run);
+            if (showColors && config.NeutralLamps) NeutralizeLamps(run);
             if (lampReportAt != 0 && Environment.TickCount64 >= lampReportAt)
             {
                 lampReportAt = 0;
@@ -1069,12 +1076,13 @@ public sealed partial class Plugin : IDalamudPlugin
         }
         if (localMap == null)
         {
-            var neutral = neutralLamps;
+            var neutral = config.NeutralLamps;
             if (ImGui.Checkbox("中性白光（场景灯改为白色）", ref neutral)) FromPanel(() =>
             {
                 RequireStudio(run);
                 ReportLamps(neutral ? "开启中性白光之前" : "关闭中性白光之前");
-                neutralLamps = neutral;
+                config.NeutralLamps = neutral;
+                Save();
                 if (neutral) NeutralizeLamps(run);
                 else
                 {
