@@ -16,6 +16,8 @@ GRAY_STABLE = "RoundTable_StableStage_v0.18.pmp"
 GRAY_CAPTURE = "RoundTable_CaptureStage_v0.19.pmp"
 QUIET_STABLE = "RoundTable_StableStage_v0.20.pmp"
 QUIET_CAPTURE = "RoundTable_CaptureStage_v0.21.pmp"
+NEUTRAL_STABLE = "RoundTable_StableStage_v0.22.pmp"
+NEUTRAL_CAPTURE = "RoundTable_CaptureStage_v0.23.pmp"
 # Both deflaters used by Windows CPython produce the same unpacked resources.
 # The second hash in each pair is the encoding used by the older archived DLLs.
 STUDIO_HASHES = {
@@ -31,6 +33,10 @@ STUDIO_HASHES = {
                    "68696b99e0a2f2948e71204720ccafaa01eaf7a5cda137a0204da9d219a64668"),
     QUIET_CAPTURE: ("d6b861584644a0b4d200e62808223133c31203b0d08abc06315eabb0540f62eb",
                     "4f095062257ad78cd55cacc8192e9856b234750246322e8da5b9e8e74f76f36a"),
+    NEUTRAL_STABLE: ("b9e57a1c3d67d3c4af3b50c749e010a78e114f8ebc1fcd4c4cffc430e0188856",
+                     "67d77983feb3d95d341548a4e73577d57f026c294ca2795ffb631ac4253834bb"),
+    NEUTRAL_CAPTURE: ("1f08a82a4cfb1b19738870df2772f52091f45295aa6eebec4dc2c365d6d2dd85",
+                      "41516a55772f81f4b49efcc4cb6f1df37ada5c1969b5afd827402f3c6e1598be"),
 }
 
 
@@ -50,6 +56,8 @@ def studio_steps():
         ("build_448_gray", CAPTURE_STAGE, GRAY_CAPTURE),
         ("build_448_gray_quiet", GRAY_STABLE, QUIET_STABLE),
         ("build_448_gray_quiet", GRAY_CAPTURE, QUIET_CAPTURE),
+        ("build_448_neutral_env", QUIET_STABLE, NEUTRAL_STABLE),
+        ("build_448_neutral_env", QUIET_CAPTURE, NEUTRAL_CAPTURE),
     ]
 
 

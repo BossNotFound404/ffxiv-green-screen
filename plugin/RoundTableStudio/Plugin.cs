@@ -21,6 +21,7 @@ public sealed class StudioConfig : IPluginConfiguration
     public float SpawnY { get; set; }
     public float SpawnZ { get; set; }
     public bool MuteEnvironmentSound { get; set; } = true;
+    public bool NeutralEnvironment { get; set; }
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -258,7 +259,7 @@ public sealed partial class Plugin : IDalamudPlugin
         showColors = false;
         cameraNotice = "";
         try { Save(); } catch { config.Pending = null; throw; }
-        try { shelf.Enable(collection, mod, neutralToplights); }
+        try { shelf.Enable(collection, mod, neutralToplights, config.NeutralEnvironment); }
         catch
         {
             config.Pending.Closing = true;
@@ -879,6 +880,10 @@ public sealed partial class Plugin : IDalamudPlugin
         if (ImGui.Checkbox("棚内静音游戏环境音", ref mute)) { config.MuteEnvironmentSound = mute; Save(); }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("进棚时勾上游戏声音设置里的“环境音”静音，退棚恢复原设置。特效音效不受影响。\n进棚前已经静音的，退棚后保持静音。");
+        var environment = config.NeutralEnvironment;
+        if (ImGui.Checkbox("中性环境光与反射", ref environment)) { config.NeutralEnvironment = environment; Save(); }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("把原副本烘焙的环境光和反射（偏绿）换成同样亮度的灰色，去掉人物下方和反光里的绿色。\n需要 v0.22 或更新的棚包，进棚时生效。\n会影响受环境光照亮的特效颜色，同一批素材请保持同一设置。");
         ImGui.Checkbox(Shelf.NeutralToplights, ref neutralToplights);
         var singlePassSky = shelf.UseSinglePassSky;
         if (ImGui.Checkbox("试用天幕渐变修正", ref singlePassSky)) FromPanel(() =>

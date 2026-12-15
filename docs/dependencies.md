@@ -1,6 +1,6 @@
 # 前置插件与第三方来源
 
-在 Windows 国服客户端使用绿幕的纯色摄影棚，需要能加载 API 15 插件的卫月（Dalamud）、Penumbra、Hyperborea，以及用自己客户端资源生成的 Stable Stage v0.20 六色棚包或已有的 v0.16 五色棚包。只拍角色施放的技能，用这套基础组合就够了。准备好旅馆和棚包后，输入 `/rtstudio` 并点击「进入摄影棚」。[安装来源、版本校验与操作步骤](studio-plugin.md)
+在 Windows 国服客户端使用绿幕的纯色摄影棚，需要能加载 API 15 插件的卫月（Dalamud）、Penumbra、Hyperborea，以及用自己客户端资源生成的 Stable Stage v0.22 六色棚包或已有的 v0.16 五色棚包。只拍角色施放的技能，用这套基础组合就够了。准备好旅馆和棚包后，输入 `/rtstudio` 并点击「进入摄影棚」。[安装来源、版本校验与操作步骤](studio-plugin.md)
 
 ## 按功能安装
 

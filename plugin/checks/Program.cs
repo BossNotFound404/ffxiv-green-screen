@@ -22,9 +22,14 @@ void Check(bool value, string scenario)
 foreach (bool gradient in new[] { false, true })
 {
     var newest = gradient ? StagePackage.Gradient : StagePackage.Stable;
+    var silent = gradient ? StagePackage.QuietGradient : StagePackage.QuietStable;
     var previous = gradient ? StagePackage.PreviousGradient : StagePackage.PreviousStable;
     var original = gradient ? StagePackage.LegacyGradient : StagePackage.LegacyStable;
-    foreach (var package in new[] { newest, previous, original })
+    Check(newest.SupportsNeutralEnvironment && !silent.SupportsNeutralEnvironment && !previous.SupportsNeutralEnvironment,
+        "only the newest packages offer the neutral environment option");
+    Check(StagePackage.Select(gradient, [silent.Name, previous.Name], _ => false) == silent,
+        "the silent package stays usable until the neutral one is supplied");
+    foreach (var package in new[] { newest, silent, previous, original })
         Check(package.MatchesHash(package.Hash) && package.MatchesHash(package.AlternateHash)
             && !package.MatchesHash(new string('0', 64)), "only the two known archive variants are accepted for " + package.FileName);
     Check(StagePackage.Select(gradient, [original.Name], f => f == newest.FileName) == newest,

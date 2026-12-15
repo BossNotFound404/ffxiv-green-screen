@@ -11,6 +11,11 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
     private string PackagePath(string file) => Path.Combine(pi.AssemblyLocation.DirectoryName!, file);
     private StagePackage Package(IEnumerable<string> installed) =>
         StagePackage.Select(UseSinglePassSky, installed, file => File.Exists(PackagePath(file)));
+    private const string EnvironmentGroup = "环境反射";
+    private const string EnvironmentLocation = "bg/ex1/03_abr_a2/fld/a2fb/level/envl/evl5898207.amb";
+    private StagePackage? found;
+    // Set when this visit asked for the neutral baked light; checked by Verify.
+    private bool neutralEnvironment;
     internal const string NeutralFill = "中性补光";
     internal const string NeutralToplights = "四色中性顶灯（试验）";
     private const string Source = "RoundTableStudio";
@@ -26,7 +31,8 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         "Round Table Studio - Solid Red Floor v0.11", "Round Table Studio - Projected Floors v0.12",
         "Round Table Studio - Sky and Light v0.13", "Round Table Studio - Quiet Stage v0.14",
         "Round Table Studio - Matched Stage v0.15", StagePackage.LegacyStable.Name,
-        StagePackage.LegacyGradient.Name, StagePackage.PreviousStable.Name, StagePackage.PreviousGradient.Name, StagePackage.Stable.Name, StagePackage.Gradient.Name,
+        StagePackage.LegacyGradient.Name, StagePackage.PreviousStable.Name, StagePackage.PreviousGradient.Name,
+        StagePackage.QuietStable.Name, StagePackage.QuietGradient.Name, StagePackage.Stable.Name, StagePackage.Gradient.Name,
     };
 
     public void Import()
@@ -47,6 +53,7 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         var list = pi.GetIpcSubscriber<Dictionary<string, string>>("Penumbra.GetModList").InvokeFunc();
         var package = Package(list.Values);
         var matches = list.Where(kv => kv.Value == package.Name).Select(kv => kv.Key).ToArray();
+        found = package;
         if (matches.Length == 0) return null;
         if (matches.Length != 1)
             throw new InvalidOperationException($"在 Penumbra 中找到了多份「{package.Name}」，请检查重复条目。");
@@ -67,7 +74,7 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         if (current.Settings != null) throw new InvalidOperationException("该棚包已有临时设置。请先在 Penumbra 核对其来源。");
     }
 
-    public void Enable(Guid id, string mod, bool neutralToplights)
+    public void Enable(Guid id, string mod, bool neutralToplights, bool neutralEnvironment)
     {
         CheckAvailable(id, mod);
         var settings = pi.GetIpcSubscriber<Guid, string, string, bool, bool, int,
@@ -92,6 +99,9 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         // Always choose a neutral environment. A setting saved for this pack, or kept by
         // Penumbra from an earlier pack, could otherwise select the original green ambient.
         options["人物灯光"] = new[] { neutralToplights ? NeutralToplights : NeutralFill };
+        this.neutralEnvironment = neutralEnvironment && found?.SupportsNeutralEnvironment == true;
+        if (found?.SupportsNeutralEnvironment == true)
+            options[EnvironmentGroup] = new[] { this.neutralEnvironment ? "中性" : "原副本" };
         var result = pi.GetIpcSubscriber<Guid, string, string, (bool, bool, int, Options), string, int, int>(
             "Penumbra.SetTemporaryModSettings.V5").InvokeFunc(id, mod, "", (false, true, priority, options), Source, Key);
         Check(result, "临时启用棚包");
@@ -100,6 +110,9 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         if (saved.Settings == null || !saved.Settings.Value.Item4.TryGetValue("人物灯光", out var selected)
             || !selected.Contains(neutralToplights ? NeutralToplights : NeutralFill))
             throw new InvalidOperationException("中性灯光选项未生效，请核对棚包是否完整。");
+        if (this.neutralEnvironment && (!saved.Settings.Value.Item4.TryGetValue(EnvironmentGroup, out var environment)
+            || !environment.Contains("中性")))
+            throw new InvalidOperationException("中性环境光选项未生效，请核对棚包是否完整。");
     }
 
     public void Verify(string mod, bool supportsMidGray)
@@ -127,6 +140,7 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         }
         foreach (string name in new[] { "default", "ultimate", "ultimate2", "vfx01", "vfx02", "vfx03", "vfx04", "vfx05" })
             paths.Add(group + name + ".obsb");
+        if (neutralEnvironment) paths.Add(EnvironmentLocation);
         for (var i = 1; i <= 5; i++)
             paths.Add($"bg/ex1/03_abr_a2/common/vfx/eff/b0673_{i}lnd_y.avfx");
         foreach (var gamePath in paths)
@@ -138,8 +152,12 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
     }
 
     // Diagnostic: the file Penumbra serves for the studio environment.
-    public string ResolvedEnvironment() => pi.GetIpcSubscriber<string, string>("Penumbra.ResolveDefaultPath")
-        .InvokeFunc("bgcommon/env/global/ex1_genv/genv_abr_a2/genv_a2_fld/genv_a2fb.envb");
+    public string ResolvedEnvironment()
+    {
+        var resolve = pi.GetIpcSubscriber<string, string>("Penumbra.ResolveDefaultPath");
+        return resolve.InvokeFunc("bgcommon/env/global/ex1_genv/genv_abr_a2/genv_a2_fld/genv_a2fb.envb")
+            + "；烘焙环境光 " + resolve.InvokeFunc(EnvironmentLocation);
+    }
 
     public void Release(Guid id, string mod)
     {
