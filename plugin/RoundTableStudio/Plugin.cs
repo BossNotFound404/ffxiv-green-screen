@@ -24,6 +24,8 @@ public sealed class StudioConfig : IPluginConfiguration
     // Version 2 turned both neutral options on, including for settings saved while they were off.
     public bool NeutralEnvironment { get; set; } = true;
     public bool NeutralLamps { get; set; } = true;
+    // The skill and ground preview captures of v0.8; the recorder replaces them.
+    public bool ShowLegacyCapture { get; set; }
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -472,7 +474,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (!ReferenceEquals(run, config.Pending) || localMap != null) return;
         if (journey == Journey.Returning || journey == Journey.Entering) return;
-        RequireSceneAvailable();
+        if (RecorderBlocksLeaving) RequireSceneAvailable();
         StopExport("已结束本次透明导出。");
         if (targetModel.IsActive || targetModel.IsRedrawing)
         {
@@ -1105,6 +1107,8 @@ public sealed partial class Plugin : IDalamudPlugin
             if (ImGui.Button("还原照明")) FromPanel(() => SetLight(run, null));
             ImGui.TreePop();
         }
+        var legacy = config.ShowLegacyCapture;
+        if (ImGui.Checkbox("显示旧的拍摄按钮（拍角色技能 / 拍地面预览）", ref legacy)) { config.ShowLegacyCapture = legacy; Save(); }
         ImGui.TreePop();
     }
 
@@ -1156,9 +1160,13 @@ public sealed partial class Plugin : IDalamudPlugin
                 ImGui.EndDisabled();
                 if (ready)
                 {
-                    ImGui.BeginDisabled(recorderUsingScene);
-                    DrawExport(run);
-                    ImGui.EndDisabled();
+                    if (config.ShowLegacyCapture || export != null)
+                    {
+                        ImGui.BeginDisabled(recorderUsingScene);
+                        DrawExport(run);
+                        ImGui.EndDisabled();
+                    }
+                    else DrawCaptureHint();
                     ImGui.BeginDisabled(recorderUsingScene || export is { SceneReleased: false });
                     DrawShot(run);
                     ImGui.EndDisabled();
@@ -1175,7 +1183,7 @@ public sealed partial class Plugin : IDalamudPlugin
                     if (ImGui.Button("打开 Hyperborea")) FromPanel(Hyper);
                     ImGui.SameLine();
                 }
-                ImGui.BeginDisabled(recorderUsingScene || journey is Journey.Entering or Journey.Returning || switchRequested == false);
+                ImGui.BeginDisabled(RecorderBlocksLeaving || journey is Journey.Entering or Journey.Returning || switchRequested == false);
                 if (ImGui.Button(journey == Journey.RestoreHelp ? "重试还原" : run.Closing ? "重试退棚" : run.SeenStudio ? "退棚" : "取消进棚")) FromPanel(() => End(run));
                 ImGui.EndDisabled();
             }

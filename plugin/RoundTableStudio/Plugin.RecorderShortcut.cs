@@ -1,6 +1,5 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin.Ipc;
-using Dalamud.Plugin.Ipc.Exceptions;
 
 namespace RoundTableStudio;
 
@@ -11,15 +10,33 @@ public sealed partial class Plugin
 
     private bool RecorderLoaded => pi.InstalledPlugins.Any(plugin => plugin.InternalName == "VfxRecorder" && plugin.IsLoaded);
 
+    // Set while a loaded recorder cannot say whether it is capturing.
+    private string? recorderFault;
+
+    // Absent (not installed, or too old for this question) means free. A recorder that is there but
+    // cannot answer counts as busy: switching the set could spoil a running capture.
     private bool RecorderUsingScene
     {
         get
         {
-            if (!recorderSceneUsage.HasFunction) return false;
-            try { return recorderSceneUsage.InvokeFunc(); }
-            catch (IpcNotReadyError) { return false; }
+            if (!recorderSceneUsage.HasFunction) { recorderFault = null; return false; }
+            try
+            {
+                var capturing = recorderSceneUsage.InvokeFunc();
+                recorderFault = null;
+                return capturing;
+            }
+            catch (Exception e)
+            {
+                if (recorderFault == null) log.Warning(e, "The recorder did not answer");
+                recorderFault = "特效录制器没有正常响应，暂停切换棚色和拍摄设置，仍可退棚。请稍后再试，或在插件列表里重新加载录制器。";
+                return true;
+            }
         }
     }
+
+    // A recorder that cannot answer never keeps the user in the studio.
+    private bool RecorderBlocksLeaving => RecorderUsingScene && recorderFault == null;
 
     private bool IsStudioTransitioning()
     {
@@ -41,12 +58,19 @@ public sealed partial class Plugin
 
     private void RequireSceneAvailable()
     {
-        if (RecorderUsingScene) throw new InvalidOperationException("特效采集正在使用游戏画面。请等采集完成。");
+        if (RecorderUsingScene) throw new InvalidOperationException(recorderFault ?? "特效采集正在使用游戏画面。请等采集完成。");
     }
+
+    // The recorder replaced the two capture buttons of v0.8: it exports layers and transparent
+    // pictures from the game's own drawing, without freezing a preview or photographing it.
+    private void DrawCaptureHint() => ImGui.TextWrapped(RecorderLoaded
+        ? "要导出特效素材或透明图，请点上面的「打开特效采集」。"
+        : "要导出特效素材或透明图，请安装并启用特效录制器（VFX Recorder）。");
 
     private void DrawRecorderShortcut()
     {
         if (RecorderLoaded && ImGui.Button("打开特效采集"))
             FromPanel(() => commands.ProcessCommand("/vfxrec"));
+        if (recorderFault is { } fault) ImGui.TextWrapped(fault);
     }
 }
