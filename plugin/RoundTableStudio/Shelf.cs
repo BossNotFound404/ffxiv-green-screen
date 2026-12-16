@@ -13,9 +13,12 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         StagePackage.Select(UseSinglePassSky, installed, file => File.Exists(PackagePath(file)));
     private const string EnvironmentGroup = "环境反射";
     private const string EnvironmentLocation = "bg/ex1/03_abr_a2/fld/a2fb/level/envl/evl5898207.amb";
+    private const string ReflectionLocation = "bg/ex1/03_abr_a2/fld/a2fb/level/envl/evl5898207.tex";
     private StagePackage? found;
     // Set when this visit asked for the neutral baked light; checked by Verify.
     private bool neutralEnvironment;
+    // Shown for the whole visit when the option was asked for and this package does not have it.
+    internal string? EnvironmentNotice { get; private set; }
     internal const string NeutralFill = "中性补光";
     internal const string NeutralToplights = "四色中性顶灯（试验）";
     private const string Source = "RoundTableStudio";
@@ -100,6 +103,8 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         // Penumbra from an earlier pack, could otherwise select the original green ambient.
         options["人物灯光"] = new[] { neutralToplights ? NeutralToplights : NeutralFill };
         this.neutralEnvironment = neutralEnvironment && found?.SupportsNeutralEnvironment == true;
+        EnvironmentNotice = neutralEnvironment && !this.neutralEnvironment
+            ? $"正在使用的「{found?.Name}」不含「中性环境光与反射」，这次没有生效。需要 v0.22 或更新的棚包。" : null;
         if (found?.SupportsNeutralEnvironment == true)
             options[EnvironmentGroup] = new[] { this.neutralEnvironment ? "中性" : "原副本" };
         var result = pi.GetIpcSubscriber<Guid, string, string, (bool, bool, int, Options), string, int, int>(
@@ -140,7 +145,7 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
         }
         foreach (string name in new[] { "default", "ultimate", "ultimate2", "vfx01", "vfx02", "vfx03", "vfx04", "vfx05" })
             paths.Add(group + name + ".obsb");
-        if (neutralEnvironment) paths.Add(EnvironmentLocation);
+        if (neutralEnvironment) { paths.Add(EnvironmentLocation); paths.Add(ReflectionLocation); }
         for (var i = 1; i <= 5; i++)
             paths.Add($"bg/ex1/03_abr_a2/common/vfx/eff/b0673_{i}lnd_y.avfx");
         foreach (var gamePath in paths)
@@ -156,7 +161,7 @@ internal sealed class Shelf(IDalamudPluginInterface pi)
     {
         var resolve = pi.GetIpcSubscriber<string, string>("Penumbra.ResolveDefaultPath");
         return resolve.InvokeFunc("bgcommon/env/global/ex1_genv/genv_abr_a2/genv_a2_fld/genv_a2fb.envb")
-            + "；烘焙环境光 " + resolve.InvokeFunc(EnvironmentLocation);
+            + "；烘焙环境光 " + resolve.InvokeFunc(EnvironmentLocation) + "；反射 " + resolve.InvokeFunc(ReflectionLocation);
     }
 
     public void Release(Guid id, string mod)

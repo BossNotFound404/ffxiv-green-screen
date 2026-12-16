@@ -148,8 +148,28 @@ Check(lamps[5912930] == new LampColor(0.2f, 0.3f, 1) && lamps[5939535] == new La
 Check(lampWrites == 2 && lamps[5909895] == externalColor && lamps[1234] == legacyGray && !lamps.ContainsKey(5912939),
     "leave edited, unknown and unloaded lamps alone");
 recoveredLights.RestoreLegacyLamps(knownIds, ReadLegacy, RestoreLegacy, () => journal = JsonSerializer.Serialize(recoveredLights));
-NoLampWork(JsonSerializer.Deserialize<Capture>(journal)!);
+var left = JsonSerializer.Deserialize<Capture>(journal)!;
+Check(left.OriginalLamps.Keys.Single() == 5912939, "only the lamp that was not loaded keeps its record");
+left.RestoreLegacyLamps(knownIds, ReadLegacy, RestoreLegacy, () => throw new Exception("saved without changes"));
 Check(lampWrites == 2, "cleanup retries and subsequent reloads never fight renderer updates");
+lamps[5912939] = new LampColor(0.2f, 0.3f, 1).LegacyNeutral(5912939);
+left.RestoreLegacyLamps(knownIds, ReadLegacy, RestoreLegacy, () => journal = JsonSerializer.Serialize(left));
+Check(lamps[5912939] == new LampColor(0.2f, 0.3f, 1), "a lamp that loads again gets its color back");
+NoLampWork(JsonSerializer.Deserialize<Capture>(journal)!);
+
+// Step 9: one failed restore never holds back the others, or the way out.
+var order = new List<string>();
+var steps = new RestoreSteps();
+Check(!steps.Try(() => throw new IOException("照明")) && steps.Try(() => order.Add("环境音"))
+    && !steps.Try(() => throw new InvalidOperationException("天气")) && steps.Try(() => order.Add("退棚"))
+    && order.SequenceEqual(["环境音", "退棚"]), "every restore step runs whatever the others do");
+try { steps.ThrowIfFailed(); throw new Exception("failures were hidden"); }
+catch (InvalidOperationException e) { Check(e.Message == "照明 天气", "all failures are reported together afterwards"); }
+new RestoreSteps().ThrowIfFailed();
+var patience = new ScenePatience();
+Check(patience.MayLeave(true, 0) && !patience.MayLeave(false, 1000) && !patience.MayLeave(false, 5999)
+    && patience.MayLeave(false, 6000), "a scene that cannot be restored delays leaving by five seconds at most");
+Check(patience.MayLeave(true, 6001) && !patience.MayLeave(false, 7000), "a restored scene starts the wait anew");
 
 var quiet = new Capture();
 uint envSound = 0;

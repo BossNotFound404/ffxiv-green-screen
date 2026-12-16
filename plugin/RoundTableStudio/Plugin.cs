@@ -67,6 +67,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private float? resumeFoV;
     private long freecamSeen;
     private bool setPitchOnEntry;
+    private readonly ScenePatience scenePatience = new();
     private bool positionOnEntry;
     private long positionDeadline;
     private float? shownOpacity;
@@ -355,16 +356,24 @@ public sealed partial class Plugin : IDalamudPlugin
 
     private bool Release(Capture run)
     {
-        if (localMap == null) RestoreShot();
-        RestoreLight(run);
-        RestoreEnvironmentSound(run);
-        if (!run.ShelfReleased)
+        // Each on its own: a failure leaves the session open, so that only the rest is retried.
+        var settings = new RestoreSteps();
+        if (localMap == null)
+        {
+            // The camera and the target belong to the scene that has been left: not worth holding the session.
+            try { RestoreShot(); }
+            catch (Exception e) { log.Warning(e, "Could not restore every camera setting"); }
+        }
+        settings.Try(() => RestoreLight(run));
+        settings.Try(() => RestoreEnvironmentSound(run));
+        if (!run.ShelfReleased) settings.Try(() =>
         {
             shelf.Release(run.Collection, run.Mod);
             run.ShelfReleased = true;
             run.Closing = true;
             Save();
-        }
+        });
+        settings.ThrowIfFailed();
         if (run.HyperOwner.HasValue && run.ProcessStart == ProcessStart && client.IsLoggedIn
             && (Character == run.Character || Character == 0))
         {
@@ -396,6 +405,8 @@ public sealed partial class Plugin : IDalamudPlugin
         try { Save(); }
         catch { config.Pending = run; throw; }
         travel.Forget();
+        Stage.ForgetLayoutLamps();   // that studio is gone; the next one starts with its own colors
+        scenePatience.Forget();
         verified = false;
         showColors = false;
         journey = Journey.Ready;
@@ -440,16 +451,17 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (InDuty || !OwnsStudioLayout(run)) return;
         if (LocalMapsEnabled && !CanRestoreStudioScene(run)) return;
-        if (run.OriginalLamps.Count > 0)
-            run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
-        Stage.RestoreLayoutLamps();
-        if (run.MutedAmbient)
+        var scene = new RestoreSteps();
+        if (run.OriginalLamps.Count > 0) scene.Try(() =>
+            run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save));
+        scene.Try(Stage.RestoreLayoutLamps);
+        if (run.MutedAmbient) scene.Try(() =>
         {
             Stage.ToggleAmbient(true);
             run.MutedAmbient = false;
             Save();
-        }
-        if (run.Last.HasValue)
+        });
+        if (run.Last.HasValue) scene.Try(() =>
         {
             if (client.IsGPosing) throw new InvalidOperationException("请退出合影模式，恢复普通视角的天气。");
             var current = Stage.Target() ?? throw new InvalidOperationException("天气尚未就绪，稍后重试。");
@@ -457,7 +469,8 @@ public sealed partial class Plugin : IDalamudPlugin
             run.Restore(current, Stage.TryReplace);
             run.PriorFade = null;
             Save();
-        }
+        });
+        scene.ThrowIfFailed();
     }
 
     private bool OwnsStudioLayout(Capture run)
@@ -478,7 +491,9 @@ public sealed partial class Plugin : IDalamudPlugin
         StopExport("已结束本次透明导出。");
         if (targetModel.IsActive || targetModel.IsRedrawing)
         {
-            targetModel.Restore();
+            // Without Penumbra the model cannot be redrawn; it disappears with the scene anyway.
+            try { targetModel.Restore(); }
+            catch (Exception e) { log.Warning(e, "Could not restore the target model"); }
             if (targetModel.IsRedrawing)
             {
                 returnAfterModelRestore = run;
@@ -489,17 +504,24 @@ public sealed partial class Plugin : IDalamudPlugin
         returnAfterModelRestore = null;
         if (switchRequested == true) switchRequested = null;
         if (journey == Journey.RestoreHelp) journey = Journey.Ready;
-        RestoreShot();
         run.Closing = true;
-        Save();
-        RestoreLight(run);
-        RestoreEnvironmentSound(run);
-        RestoreInStudio(run);
+        var steps = new RestoreSteps();
+        bool settled = RestoreEverything(run, steps);
         if (run.ShouldRelease(Layout, Character) || LostStudioLayout(run, Layout))
-        {
-            if (Release(run)) status = "录制已结束，棚包已恢复到进棚前的设置。";
-        }
-        else if (Layout == Stage.Territory) ReturnToInn(run);
+            steps.Try(() => { if (Release(run)) status = "录制已结束，棚包已恢复到进棚前的设置。"; });
+        else if (Layout == Stage.Territory && scenePatience.MayLeave(settled, Environment.TickCount64))
+            steps.Try(() => ReturnToInn(run));
+        steps.ThrowIfFailed();
+    }
+
+    // The player's own settings come first. Returns whether the scene is back as it was.
+    private bool RestoreEverything(Capture run, RestoreSteps steps)
+    {
+        steps.Try(() => RestoreEnvironmentSound(run));
+        steps.Try(() => RestoreLight(run));
+        steps.Try(RestoreShot);
+        steps.Try(Save);
+        return steps.Try(() => RestoreInStudio(run));
     }
 
     private void Tick(IFramework _)
@@ -566,8 +588,14 @@ public sealed partial class Plugin : IDalamudPlugin
             }
             if (run.Closing)
             {
-                RestoreInStudio(run);
-                if (journey == Journey.Ready) ReturnToInn(run);
+                // Also what End could not finish: every part is tried again on its own.
+                var steps = new RestoreSteps();
+                steps.Try(() => RestoreEnvironmentSound(run));
+                steps.Try(() => RestoreLight(run));
+                bool settled = steps.Try(() => RestoreInStudio(run));
+                if (journey == Journey.Ready && scenePatience.MayLeave(settled, Environment.TickCount64))
+                    steps.Try(() => ReturnToInn(run));
+                steps.ThrowIfFailed();
                 return;
             }
             if (!verified) { VerifyResources(run); return; }
@@ -640,8 +668,10 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         // Cammy applies its own preset on the update after its free camera closes.
         if (Environment.TickCount64 - freecamSeen < 500) return;
+        // Never move the camera during a capture; whatever is waiting is applied after it (step 9).
+        if ((ShotWaiting || setPitchOnEntry) && RecorderUsingScene) return;
         if (shownCamera.HasValue && shownFreecam != true
-            && (resumeExtendedRange || resumeDistance.HasValue || resumeFoV.HasValue))
+            && ShotWaiting)
         {
             var (extended, distance, fov) = (resumeExtendedRange, resumeDistance, resumeFoV);
             ForgetSavedShot();
@@ -658,6 +688,13 @@ public sealed partial class Plugin : IDalamudPlugin
             Act(camera.EnablePitch);
         }
     }
+
+    // Camera values kept while the free camera is open, to be applied after it closes.
+    private bool ShotWaiting => resumeExtendedRange || resumeDistance.HasValue || resumeFoV.HasValue;
+
+    // The free camera has just closed and the normal one is about to move. Limited in time: in a
+    // view that cannot take the values (first person), they wait without blocking a capture.
+    private bool ShotReturning => ShotWaiting && freecam.Read() != true && Environment.TickCount64 - freecamSeen < 3000;
 
     private void ForgetSavedShot()
     {
@@ -748,18 +785,21 @@ public sealed partial class Plugin : IDalamudPlugin
                 return;
             }
         }
-        if (targetModel.IsActive) targetModel.Restore();
-        nameplate.Restore();
+        var steps = new RestoreSteps();
+        if (targetModel.IsActive) steps.Try(targetModel.Restore);
+        steps.Try(() => nameplate.Restore());
         // Cammy may still hold the world camera while the player is loading or in GPose.
         // Wait for the same character's normal view before releasing an owned camera.
         if (!freecam.Owned || (localMap?.Run ?? config.Pending) is not { } run || !client.IsLoggedIn || InDuty
             || Character != 0 && Character != run.Character
             || !client.IsGPosing && !ChangingArea && Layout != 0 && Character != 0)
-            freecam.Restore();
-        opacity.Restore(Character);
-        camera.Restore();
-        focus.Restore();
+            steps.Try(() => freecam.Restore());
+        steps.Try(() => opacity.Restore(Character));
+        steps.Try(camera.Restore);
+        steps.Try(focus.Restore);
+        steps.Try(focus.RestoreView);
         framing.Forget();
+        steps.ThrowIfFailed();
     }
 
     private bool CanRestoreStudioScene(Capture run) => !ChangingArea && !InDuty
@@ -947,7 +987,7 @@ public sealed partial class Plugin : IDalamudPlugin
             cameraNotice = "";
             var free = freecam.Read() == true;
             if (!free && !camera.PitchEnabled) camera.EnablePitch();
-            CameraFocus.LookStraightDown(free);
+            focus.LookStraightDown(free);
         });
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("把镜头转到正下方。普通镜头和自由镜头都可用。");
     }
@@ -1160,9 +1200,11 @@ public sealed partial class Plugin : IDalamudPlugin
                 ImGui.EndDisabled();
                 if (ready)
                 {
+                    if (shelf.EnvironmentNotice is { } environmentNotice) ImGui.TextWrapped(environmentNotice);
                     if (config.ShowLegacyCapture || export != null)
                     {
-                        ImGui.BeginDisabled(recorderUsingScene);
+                        // A running export keeps its cancel button.
+                        ImGui.BeginDisabled(recorderUsingScene && export == null);
                         DrawExport(run);
                         ImGui.EndDisabled();
                     }
@@ -1232,13 +1274,22 @@ public sealed partial class Plugin : IDalamudPlugin
     private void CleanupOnUnload()
     {
         if (framework.IsFrameworkUnloading || !framework.IsInFrameworkUpdateThread) return;
-        StopExport("已结束本次透明导出。");
-        if (localMap is { } capture) CloseLocalMap(capture, SameLocalMap(capture));
-        targetModel.Dispose();
-        RestoreShot();
-        if (config.Pending is not { } run) return;
-        RestoreLight(run);
-        RestoreEnvironmentSound(run);
+        var steps = new RestoreSteps();
+        steps.Try(() => StopExport("已结束本次透明导出。"));
+        if (localMap is { } capture) steps.Try(() => CloseLocalMap(capture, SameLocalMap(capture)));
+        steps.Try(targetModel.Dispose);
+        steps.Try(RestoreShot);
+        if (config.Pending is { } run)
+        {
+            steps.Try(() => RestoreEnvironmentSound(run));
+            steps.Try(() => RestoreLight(run));
+            steps.Try(() => LeaveOnUnload(run, steps));
+        }
+        steps.ThrowIfFailed();
+    }
+
+    private void LeaveOnUnload(Capture run, RestoreSteps steps)
+    {
         try
         {
             if (run.AwaitingArrival(Layout, Environment.TickCount64) || journey == Journey.Returning && Layout == 0)
@@ -1246,7 +1297,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 shelf.Release(run.Collection, run.Mod);
                 return;
             }
-            RestoreInStudio(run);
+            steps.Try(() => RestoreInStudio(run));
             if (OwnsStudioLayout(run) && !InDuty)
             {
                 if (client.IsGPosing || ChangingArea)

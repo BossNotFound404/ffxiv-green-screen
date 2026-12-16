@@ -9,5 +9,6 @@
     <Compile Include="../RoundTableStudio/Capture.cs" Link="Capture.cs" />
     <Compile Include="../RoundTableStudio/FocalLength.cs" Link="FocalLength.cs" />
     <Compile Include="../RoundTableStudio/StagePackage.cs" Link="StagePackage.cs" />
+    <Compile Include="../RoundTableStudio/RestoreSteps.cs" Link="RestoreSteps.cs" />
   </ItemGroup>
 </Project>

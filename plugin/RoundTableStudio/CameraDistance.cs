@@ -90,6 +90,7 @@ internal sealed unsafe class CameraDistance
     {
         if (!Enabled && !originalDistance.HasValue) return;
         var camera = WorldCamera(activeOnly: false);
+        if (camera == null) return;   // loading: tried again when the camera is back
         Reconcile(camera);
         if (!Enabled && !originalDistance.HasValue) return;
         bool restoredLimit = originalMaximum is float maximum && maximum > camera->MinDistance;
@@ -110,6 +111,7 @@ internal sealed unsafe class CameraDistance
     {
         if (!PitchEnabled && !originalPitchMinimum.HasValue && !originalPitchMaximum.HasValue) return;
         var camera = WorldCamera(activeOnly: false);
+        if (camera == null) return;
         Reconcile(camera);
         if (originalPitchMinimum.HasValue || originalPitchMaximum.HasValue)
         {
@@ -137,7 +139,7 @@ internal sealed unsafe class CameraDistance
 
     private void Reconcile(Camera* camera)
     {
-        if (!HasChanges) return;
+        if (!HasChanges || camera == null) return;
         if (!HasRange(camera) || owner != (nint)camera)
         {
             Forget();

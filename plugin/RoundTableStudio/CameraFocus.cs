@@ -10,6 +10,8 @@ internal sealed unsafe class CameraFocus
     private readonly FocalLength focal = new();
     // Only compare this identity to the live world camera. Never follow a saved pointer.
     private nint owner;
+    // The view before the last "straight down", until it is restored or the player turns the camera.
+    private (nint Owner, float Original, float Applied, float? FreeMinimum)? view;
 
     internal bool HasChanges => focal.Active;
     internal float? Applied => focal.Applied;
@@ -38,13 +40,35 @@ internal sealed unsafe class CameraFocus
 
     // Points the camera straight down. Cammy's free camera stops at 89.3 degrees, so its
     // lower limit is widened as well; Cammy restores its own limits when it closes.
-    internal static void LookStraightDown(bool freeCamera)
+    internal void LookStraightDown(bool freeCamera)
     {
         var camera = WorldCamera(activeOnly: true);
         if (camera == null || !float.IsFinite(camera->DirVMin) || !float.IsFinite(camera->DirV))
             throw new InvalidOperationException("请切回普通第三人称镜头或自由镜头。");
-        if (freeCamera && camera->DirVMin > -CameraDistance.PitchLimit) camera->DirVMin = -CameraDistance.PitchLimit;
+        var original = camera->DirV;
+        var minimum = view is { } before && before.Owner == (nint)camera ? before.FreeMinimum : null;
+        if (view is { } last && last.Owner == (nint)camera && last.Applied == original) original = last.Original;
+        if (freeCamera && camera->DirVMin > -CameraDistance.PitchLimit)
+        {
+            minimum = camera->DirVMin;
+            camera->DirVMin = -CameraDistance.PitchLimit;
+        }
         camera->DirV = camera->DirVMin;
+        view = ((nint)camera, original, camera->DirV, minimum);
+    }
+
+    // After CameraDistance has restored its limits. Only what still is as this class left it.
+    internal void RestoreView()
+    {
+        if (view is not { } saved) return;
+        var camera = WorldCamera(activeOnly: false);
+        if (camera == null) return;
+        view = null;
+        if (saved.Owner != (nint)camera) return;
+        var untouched = camera->DirV == saved.Applied;
+        if (saved.FreeMinimum is { } minimum && camera->DirVMin == -CameraDistance.PitchLimit) camera->DirVMin = minimum;
+        if (untouched && camera->DirVMin <= camera->DirVMax)
+            camera->DirV = Math.Clamp(saved.Original, camera->DirVMin, camera->DirVMax);
     }
 
     internal void Observe() => Reconcile(WorldCamera(activeOnly: false));
@@ -53,6 +77,7 @@ internal sealed unsafe class CameraFocus
     {
         if (!HasChanges) return;
         var camera = WorldCamera(activeOnly: false);
+        if (camera == null) return;   // loading: tried again when the camera is back
         Reconcile(camera);
         if (HasChanges && focal.Restore(Range(camera)) is { } original) Write(camera, original);
     }
@@ -75,7 +100,8 @@ internal sealed unsafe class CameraFocus
     private void Reconcile(Camera* camera)
     {
         if (!HasChanges) return;
-        if (camera == null || owner != (nint)camera) Forget();
+        if (camera == null) return;
+        if (owner != (nint)camera) Forget();
         else if (focal.Observe(Range(camera)) is { } clamped) camera->FoV = clamped;
     }
 

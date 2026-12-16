@@ -44,12 +44,15 @@ public sealed class Capture
     {
         if (OriginalLamps.Count == 0) return;
         var originals = OriginalLamps;
+        var waiting = new Dictionary<uint, LampColor>();
         foreach (var id in knownIds)
         {
-            if (originals.TryGetValue(id, out var original) && read(id) == original.LegacyNeutral(id))
-                write(id, original);
+            if (!originals.TryGetValue(id, out var original)) continue;
+            if (read(id) is not { } current) waiting[id] = original;   // not loaded now: its color is kept
+            else if (current == original.LegacyNeutral(id)) write(id, original);
         }
-        OriginalLamps = new();
+        if (waiting.Count == originals.Count) return;
+        OriginalLamps = waiting;
         try { save(); }
         catch { OriginalLamps = originals; throw; }
     }

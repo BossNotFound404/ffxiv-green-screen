@@ -45,6 +45,7 @@ public sealed partial class Plugin
             LocalMapReturning || localMapFrame != null || export != null || targetModel.IsRedrawing)
             return true;
 
+        if (ShotReturning) return true;
         if (config.Pending is not { ShelfReleased: false } run) return false;
         if (!run.SeenStudio && !run.Closing && journey == Journey.Ready) return true;
         if (!OwnsStudioLayout(run)) return false;

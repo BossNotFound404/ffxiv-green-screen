@@ -149,10 +149,16 @@ internal static unsafe class Stage
 
     public static void RestoreLayoutLamps()
     {
-        foreach (var (id, (original, applied)) in layoutColors)
-            if (FindLayoutLamp(id) is var lamp && lamp != null && lamp->Color.Equals(applied)) lamp->Color = original;
-        layoutColors.Clear();
+        foreach (var (id, (original, applied)) in layoutColors.ToArray())
+        {
+            var lamp = FindLayoutLamp(id);
+            if (lamp == null) continue;   // not loaded now: its color is kept for the next try
+            if (lamp->Color.Equals(applied)) lamp->Color = original;
+            layoutColors.Remove(id);
+        }
     }
+
+    public static void ForgetLayoutLamps() => layoutColors.Clear();
 
     public static string DescribeLamp(uint id)
     {
