@@ -66,7 +66,7 @@
 
 ## 配合独立的特效采集插件
 
-蓝扇等特效的分层序列由独立插件 VFX Recorder 录制。安装后可输入 `/vfxrec` 打开，也可从绿幕面板点「打开特效采集」。采集正在使用场景时，绿幕会暂时锁住进退棚、切色和拍摄操作。等采集释放场景后即可继续用棚。VFXEditor 可从绿幕面板的「打开 VFXEditor」进入。[特效采集仓库与安装说明](https://github.com/BossNotFound404/ffxiv-vfx-recorder)
+蓝扇等特效的分层序列由独立插件 VFX Recorder 录制。安装后可输入 `/vfxrec` 打开，也可从绿幕面板点「打开特效采集」。采集正在使用场景时，绿幕会暂时锁住进退棚、切色和拍摄操作。等采集释放场景后即可继续用棚。选特效、播放特效（不必打开 VFXEditor 的窗口）和打开 VFXEditor 都在特效录制器里。[特效采集仓库与安装说明](https://github.com/BossNotFound404/ffxiv-vfx-recorder)
 
 ## 实机复核
 

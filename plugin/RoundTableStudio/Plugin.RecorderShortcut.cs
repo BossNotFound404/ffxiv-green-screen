@@ -72,6 +72,8 @@ public sealed partial class Plugin
     {
         if (RecorderLoaded && ImGui.Button("打开特效采集"))
             FromPanel(() => commands.ProcessCommand("/vfxrec"));
+        // Step 10: choosing and playing an effect, and opening VFXEditor, moved to the recorder.
+        if (RecorderLoaded && ImGui.IsItemHovered()) ImGui.SetTooltip("选特效、播放特效、打开 VFXEditor 都在特效录制器里。");
         if (recorderFault is { } fault) ImGui.TextWrapped(fault);
     }
 }

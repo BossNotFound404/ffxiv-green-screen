@@ -1161,7 +1161,6 @@ public sealed partial class Plugin : IDalamudPlugin
         if (ImGui.Begin("Green Screen / 绿幕###RoundTableStudio", ref open, ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.PushTextWrapPos(450);
-            DrawVfxEditorShortcut();
             DrawRecorderShortcut();
             if (status.Length != 0)
             {
