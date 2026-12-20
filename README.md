@@ -1,5 +1,11 @@
 # Green Screen / 绿幕
 
+> **开发进度（2026-12）**：本页是稳定版 **v0.9.2** 的说明。最新的 **0.10.0 开发版**在 [`dev/0.10` 分支](https://github.com/BossNotFound404/ffxiv-green-screen/tree/dev/0.10)，作者已在国服实测，那里的 [README](https://github.com/BossNotFound404/ffxiv-green-screen/blob/dev/0.10/README.md) 写了进度和计划。
+>
+> - **0.10.0 新增**：放大焦距和垂直俯视；进棚自动静音环境音；场景灯和环境光改成中性色，不再偏绿；退棚时每项设置单独还原，更可靠；录制特效时绿幕不会移动镜头。
+> - **接下来**：整理面板、减少对 Hyperborea 和 Cammy 具体版本的依赖、正式发布 0.10.0。
+> - 导出特效素材请配合[特效录制器](https://github.com/BossNotFound404/ffxiv-vfx-recorder)使用。
+
 Green Screen 是 FF14 的摄影棚插件。在旅馆输入 `/rtstudio`，点「进入摄影棚」，就能用普通视角在黑、白、中灰、红、绿、蓝六种底色间切换。已有五色布景也可以继续用。**v0.9.1** 适用于 Windows x64 和卫月 API 15。进棚后可用 OBS 录整段角色动作和特效，也可用绿幕的单帧拍摄功能。
 
 [下载 Windows 程序包](https://github.com/BossNotFound404/ffxiv-green-screen/releases/download/v0.9.1/GreenScreen-v0.9.1-win-x64.zip) · [同版本源码 ZIP](https://github.com/BossNotFound404/ffxiv-green-screen/archive/refs/tags/v0.9.1.zip) · [版本说明](https://github.com/BossNotFound404/ffxiv-green-screen/releases/tag/v0.9.1)
