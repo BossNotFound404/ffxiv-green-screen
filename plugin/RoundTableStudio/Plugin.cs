@@ -304,6 +304,7 @@ public sealed partial class Plugin : IDalamudPlugin
         Vector3? spawn = config.UseSpawn ? entryPosition : null;
         run.EntryRequestedAt = Environment.TickCount64;
         Save();
+        AnnounceSceneChange();
         try { travel.Enter(run.Inn, actor.Position, spawn); }
         catch (HyperboreaStudio.EnableRequired)
         {
@@ -335,6 +336,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (!OwnsStudioLayout(run) || InDuty || client.IsGPosing || ChangingArea) return;
         journey = Journey.ReturnHelp;
+        AnnounceSceneChange();
         travel.Return(run.Inn, LocalMapsEnabled ? run.HyperOrigin : null);
         journey = Journey.Returning;
         travelDeadline = Environment.TickCount64 + 30000;
@@ -1302,7 +1304,10 @@ public sealed partial class Plugin : IDalamudPlugin
                 if (client.IsGPosing || ChangingArea)
                     throw new InvalidOperationException("等待返回原旅馆。");
                 if (journey != Journey.Returning && (!LocalMapsEnabled || travel.MatchesStudio(run.Inn, run.HyperOrigin)))
-                    travel.Return(run.Inn, LocalMapsEnabled ? run.HyperOrigin : null);
+                    {
+                        AnnounceSceneChange();
+                        travel.Return(run.Inn, LocalMapsEnabled ? run.HyperOrigin : null);
+                    }
                 // There will be no further framework ticks after unload. The saved
                 // journal lets the next load verify the actual return destination.
                 shelf.Release(run.Collection, run.Mod);

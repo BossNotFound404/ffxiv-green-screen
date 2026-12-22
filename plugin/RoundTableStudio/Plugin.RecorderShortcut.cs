@@ -10,6 +10,18 @@ public sealed partial class Plugin
 
     private bool RecorderLoaded => pi.InstalledPlugins.Any(plugin => plugin.InternalName == "VfxRecorder" && plugin.IsLoaded);
 
+    // The recorder may have a character of its own in the scene (the far end of a tether). It
+    // removes it here, while the scene still exists. An older recorder does not listen.
+    private void AnnounceSceneChange()
+    {
+        try
+        {
+            var leaving = pi.GetIpcSubscriber<object>("VfxRecorder.SceneLeaving");
+            if (leaving.HasAction) leaving.InvokeAction();
+        }
+        catch (Exception e) { log.Warning(e, "The recorder could not prepare for the scene change"); }
+    }
+
     // Set while a loaded recorder cannot say whether it is capturing.
     private string? recorderFault;
 
