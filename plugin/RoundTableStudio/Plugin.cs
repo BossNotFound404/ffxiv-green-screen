@@ -26,6 +26,8 @@ public sealed class StudioConfig : IPluginConfiguration
     public bool NeutralLamps { get; set; } = true;
     // The skill and ground preview captures of v0.8; the recorder replaces them.
     public bool ShowLegacyCapture { get; set; }
+    // The free camera of Cammy instead of the studio's own.
+    public bool UseCammy { get; set; }
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -103,7 +105,8 @@ public sealed partial class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IClientState client,
         IPlayerState player, IObjectTable objects, ICondition condition, IDataManager data, IFramework framework, IPluginLog log, IGameConfig gameConfig, INamePlateGui plates,
-        ITextureProvider textures, ITextureReadbackProvider readback, ITargetManager targets)
+        ITextureProvider textures, ITextureReadbackProvider readback, ITargetManager targets,
+        IGameInteropProvider interop, ISigScanner scanner)
     {
         this.pi = pi;
         this.commands = commands;
@@ -116,7 +119,6 @@ public sealed partial class Plugin : IDalamudPlugin
         previewFreeze = new PreviewFreeze(pi);
         targetModel = new StudioTargetModel(pi, targets, objects, data);
         nameplate = new NameplateVisibility(plates, objects, player);
-        freecam = new StudioFreecam(pi, commands, CanControlCamera);
         travel = new HyperboreaStudio(pi, objects, player, client, condition);
         this.condition = condition;
         this.data = data;
@@ -125,6 +127,7 @@ public sealed partial class Plugin : IDalamudPlugin
         this.gameConfig = gameConfig;
         shelf = new Shelf(pi);
         config = (StudioConfig?)pi.GetPluginConfig() ?? new();
+        freecam = new StudioFreecam(pi, commands, CanControlCamera, new GameFreecam(interop, scanner, log), () => config.UseCammy);
         if (config.Version < 2)
         {
             (config.NeutralEnvironment, config.NeutralLamps, config.Version) = (true, true, 2);
@@ -154,6 +157,9 @@ public sealed partial class Plugin : IDalamudPlugin
         recorderSceneUsage = pi.GetIpcSubscriber<bool>("VfxRecorder.IsUsingScene");
         studioTransition = pi.GetIpcProvider<bool>("RoundTableStudio.IsTransitioning");
         studioTransition.RegisterFunc(IsStudioTransitioning);
+        // Whether the studio's own free camera is on, and where. The recorder asks.
+        freeCameraPlace = pi.GetIpcProvider<(bool, Vector3)>("RoundTableStudio.FreeCamera");
+        freeCameraPlace.RegisterFunc(() => (freecam.Own.Active, freecam.Own.Place));
         pi.UiBuilder.Draw += Draw;
         pi.UiBuilder.OpenMainUi += Show;
         framework.Update += Tick;
@@ -529,6 +535,8 @@ public sealed partial class Plugin : IDalamudPlugin
     private void Tick(IFramework _)
     {
         if (disposed || framework.IsFrameworkUnloading) return;
+        if (condition[ConditionFlag.Unconscious]) freecam.Own.Close();
+        if (freecam.Own.Active) Act(() => freecam.Fly(() => RecorderUsingScene, (float)framework.UpdateDelta.TotalSeconds));
         if (LocalMapsEnabled)
         {
             Act(ObserveLocalMap);
@@ -1012,15 +1020,15 @@ public sealed partial class Plugin : IDalamudPlugin
         if (cameraNotice.Length != 0) ImGui.TextWrapped(cameraNotice);
         ImGui.BeginDisabled(!shownFreecam.HasValue);
         var enableFreecam = shownFreecam != true;
-        if (ImGui.Button(enableFreecam ? "开启 Freecam" : "关闭 Freecam"))
+        if (ImGui.Button(enableFreecam ? "开启自由镜头" : "关闭自由镜头"))
             FromPanel(() =>
             {
                 RequireShooting(run);
                 var opening = enableFreecam && freecam.Read() == false;
                 if (opening)
                 {
-                    // Cammy installs a separate preset. Return the world camera to
-                    // its baseline before it saves that preset's initial values.
+                    // A free camera brings its own limits. Return the world camera to
+                    // its baseline before those are put in place.
                     if (camera.Enabled || camera.HasDistance) resumeDistance = CameraDistance.Read()?.Current;
                     resumeFoV = focus.Applied ?? resumeFoV;
                     resumeExtendedRange |= camera.Enabled;
@@ -1036,7 +1044,26 @@ public sealed partial class Plugin : IDalamudPlugin
                 nextTick = 0;
             });
         ImGui.EndDisabled();
-        if (!shownFreecam.HasValue) { ImGui.SameLine(); ImGui.TextDisabled("需要启用 Cammy 2.1.1.2"); }
+        if (!shownFreecam.HasValue)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(config.UseCammy ? "需要启用 Cammy 2.1.1.2" : freecam.Own.Problem ?? "");
+        }
+        if (freecam.Own.Active)
+        {
+            var free = freecam.Own;
+            ImGui.TextUnformatted($"移动键飞行，跳跃键上升，Shift 加速，滚轮调速度（{free.Speed:0.0#} 倍）");
+            var stay = free.Locked;
+            if (ImGui.Checkbox("锁定镜头，让角色走动", ref stay)) FromPanel(() => free.SetLocked(stay));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("镜头停在原地，按键重新控制角色。也可以按「由近到远选中敌人」键（默认 Tab）切换。");
+        }
+        else
+        {
+            ImGui.BeginDisabled(shownFreecam == true);
+            var cammy = config.UseCammy;
+            if (ImGui.Checkbox("改用 Cammy 的自由镜头", ref cammy)) FromPanel(() => { config.UseCammy = cammy; Save(); nextTick = 0; });
+            ImGui.EndDisabled();
+        }
         if (shownOpacity.HasValue)
         {
             ImGui.TextUnformatted($"当前角色透明度 {shownOpacity:0.00}");
@@ -1241,6 +1268,7 @@ public sealed partial class Plugin : IDalamudPlugin
         disposed = true;
         if (localMapFrame is { } pendingFrame) CancelLocalMapFrame(pendingFrame);
         studioTransition.UnregisterFunc();
+        freeCameraPlace.UnregisterFunc();
         framework.Update -= Tick;
         pi.UiBuilder.Draw -= Draw;
         pi.UiBuilder.OpenMainUi -= Show;
@@ -1261,6 +1289,7 @@ public sealed partial class Plugin : IDalamudPlugin
             nameplate.Restore(false);
             targetModel.Detach();
             freecam.Forget();
+            freecam.Dispose();
             return;
         }
         try
@@ -1269,7 +1298,7 @@ public sealed partial class Plugin : IDalamudPlugin
             else framework.RunOnFrameworkThread(CleanupOnUnload).GetAwaiter().GetResult();
         }
         catch (Exception e) { log.Warning(e, "Studio cleanup pending on next load"); }
-        finally { nameplate.Restore(false); targetModel.Detach(); }
+        finally { nameplate.Restore(false); targetModel.Detach(); freecam.Dispose(); }
     }
 
     private void CleanupOnUnload()

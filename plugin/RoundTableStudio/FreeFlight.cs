@@ -1,0 +1,40 @@
+using System.Numerics;
+
+namespace RoundTableStudio;
+
+// How the free camera moves, kept free of game pointers so the offline checks can run it.
+internal static class FreeFlight
+{
+    internal const float MetresPerSecond = 20, FastFactor = 10;
+    internal const float SlowestSpeed = 0.05f, FastestSpeed = 10;
+    private const float LongestFrame = 0.1f;   // a stutter must not throw the camera away
+
+    // Ahead is where the camera looks, right is level, up is the world's.
+    internal static Vector3 Step(Vector3 place, float horizontal, float vertical, float ahead, float right, float up,
+        float speed, bool fast, float seconds)
+    {
+        var (sinH, cosH) = MathF.SinCos(horizontal);
+        var (sinV, cosV) = MathF.SinCos(vertical);
+        var wish = new Vector3(-sinH * cosV, sinV, -cosH * cosV) * ahead + new Vector3(cosH, 0, -sinH) * right + Vector3.UnitY * up;
+        if (wish.LengthSquared() > 1) wish = Vector3.Normalize(wish);
+        var next = place + wish * (MetresPerSecond * speed * (fast ? FastFactor : 1) * Math.Clamp(seconds, 0, LongestFrame));
+        return float.IsFinite(next.X) && float.IsFinite(next.Y) && float.IsFinite(next.Z) ? next : place;
+    }
+
+    internal static float Faster(float speed, int notches) =>
+        Math.Clamp(speed * MathF.Pow(1.2f, Math.Clamp(notches, -10, 10)), SlowestSpeed, FastestSpeed);
+}
+
+// The keys that walk the character move the camera instead. Locked: the camera stays and the
+// character walks again. The numbers are the game's own (InputId).
+internal static class FreeFlightKeys
+{
+    internal const int Forward = 321, Back = 322, Left = 323, Right = 324, StrafeLeft = 325, StrafeRight = 326,
+        ForwardAndSteer = 327, Jump = 348, AutoRun = 349, AutoRunPad = 350, Descend = 448, Ascend = 449,
+        Lock = 366, BothButtonsLeft = 36, BothButtonsRight = 37;
+    internal const int StickSideways = 3, StickAhead = 4;
+
+    internal static bool Takes(int id, bool locked) => id == Lock || !locked && id is >= Forward and <= ForwardAndSteer
+        or Jump or AutoRun or AutoRunPad or Descend or Ascend;
+    internal static bool TakesStick(int axis, bool locked) => !locked && axis is StickSideways or StickAhead;
+}

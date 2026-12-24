@@ -10,7 +10,7 @@
 |---|---|---|
 | Penumbra 1.7.2.1 | 必需。首次使用时完成模组目录设置，开启模组并保留可用的默认集合。 | [Penumbra 插件仓库](https://raw.githubusercontent.com/xivdev/Penumbra/master/repo.json) · [对应发布页](https://github.com/xivdev/Penumbra/releases/tag/1.7.2.1) |
 | Hyperborea 1.0.1.2 / 1.0.1.3 | 一键进退棚必需。安装正式版并让卫月加载它，面板里的 Enable 由绿幕按需打开。 | [Hyperborea 插件仓库](https://puni.sh/api/repository/kawaii) · [作者的安装步骤](https://github.com/kawaii/Hyperborea#download--install) |
-| Cammy 2.1.1.2 | 使用 Freecam 时加载。 | [Cammy 插件仓库](https://raw.githubusercontent.com/UnknownX7/DalamudPluginRepo/master/pluginmaster.json) · [对应发布页](https://github.com/UnknownX7/Cammy/releases/tag/v2.1.1.2) |
+| Cammy 2.1.1.2 | 可选。只在勾选「改用 Cammy 的自由镜头」时需要。 | [Cammy 插件仓库](https://raw.githubusercontent.com/UnknownX7/DalamudPluginRepo/master/pluginmaster.json) · [对应发布页](https://github.com/UnknownX7/Cammy/releases/tag/v2.1.1.2) |
 | VFXEditor 1.9.4.6 | 使用「拍地面预览」时加载，放置一个 On Ground 预览。 | 在卫月自带的插件列表搜索 **VFXEditor**，选择正式版。作者另行发布的 `VFXEditor-Beta` 使用不同的插件名。[卫月官方清单](https://kamori.goats.dev/Plugin/PluginMaster) |
 | Brio 0.8.0.12 | 使用「拍地面预览」时与 VFXEditor 一起加载，控制预览暂停和恢复。 | [测试使用的 Sea of Stars 插件仓库](https://raw.githubusercontent.com/Ottermandias/SeaOfStars/main/repo.json) · [对应发布页](https://github.com/Etheirys/Brio/releases/tag/v0.8.0.12) |
 
@@ -50,7 +50,7 @@
 | 拍全贴地扇形 | 进棚时沿用当前视距。普通第三人称镜头自动放宽俯仰范围，可以接近垂直俯拍。需要更远的机位时，在「拍摄设置」点「扩展至 100」并滚轮拉远，或输入数值并点「应用距离」。 |
 | 放大画面、减小透视 | 在「拍摄设置」点 **2 倍** 或 **4 倍**，也可以填倍率后点「应用倍率」。默认只放大画面；勾选「放大时同时拉远镜头」则特效大小不变、透视变小。「垂直俯视」把镜头转到正下方，自由镜头也可用。点 **1 倍（还原）** 或退棚都会恢复原来的焦距。有的特效在镜头太远时会缺少一部分，正式拍摄前先对比远近两个机位。这项功能无需 Cammy。 |
 | 去掉棚内杂音、纠正偏色 | 「进棚设置」的「棚内静音游戏环境音」默认开启：进棚时静音游戏的环境音，退棚恢复原设置，特效音效照常。「拍摄设置」的「中性白光」把场地原有的彩色灯临时改成白光；「进棚设置」的「中性环境光与反射」把原副本烘焙的偏绿环境光和反射换成同样亮度的灰色（需要 v0.22 或更新的棚包，进棚时生效）。两项默认开启，取消勾选即恢复原副本的灯光；受灯光照亮的特效颜色会随之改变，同一批素材请保持同一设置。 |
-| 用自由镜头取景 | 点「开启 Freecam」，按 Cammy 的操作方式移动，再点「关闭 Freecam」结束。进棚前已经开启的自由镜头会保留。录制棚开启的镜头可随退棚收回。 |
+| 用自由镜头取景 | 点「开启自由镜头」。移动键飞行，跳跃键上升，下降键下降，Shift 加速，滚轮调速度，按住右键转动。勾选「锁定镜头，让角色走动」（或按默认为 Tab 的选敌键）后镜头不动、角色可以走。点「关闭自由镜头」、退棚、切换场景或角色倒地时自动还原。勾选「改用 Cammy 的自由镜头」则按 Cammy 的方式操作。 |
 | 隐藏本人名牌 | 勾选「隐藏本人头顶名牌」，本机角色头顶的姓名、称号及随名牌显示的图标会一起隐藏。拍摄中取消勾选即可恢复。 |
 | 只录特效 | 进棚时沿用角色当前可见度。要淡出角色，在「拍摄设置」点「设为 0.01」，或输入 0.01–1.00 后点「应用透明度」。 |
 | 调整拍摄站位 | 在「拍摄设置」输入 X、Y、Z 并点「调整站位」。点「记住当前站位」，下次进棚会回到这里。也可以提前在「进棚设置」指定坐标。 |

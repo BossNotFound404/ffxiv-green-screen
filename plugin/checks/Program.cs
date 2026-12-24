@@ -261,3 +261,20 @@ var (capped, wasLimited) = shot.DistanceFor(40, 0.78f, 0.2048f, 1.5f, 100);
 Check(capped == 100 && wasLimited, "the distance stops at the supported maximum and reports it");
 Check(Near(shot.DistanceFor(capped, 0.2048f, 0.78f, 1.5f, 100).Distance, 40), "a capped distance still returns to the first distance");
 Check(Near(shot.DistanceFor(30, 0.78f, twice, 1.5f, 100).Distance, 60), "a scrolled distance starts a new framing");
+
+// The free camera.
+System.Numerics.Vector3 Fly(float h, float v, float ahead, float right, float up, float speed = 1, bool fast = false, float seconds = 0.05f) =>
+    FreeFlight.Step(default, h, v, ahead, right, up, speed, fast, seconds);
+bool At(System.Numerics.Vector3 place, float x, float y, float z) => System.Numerics.Vector3.Distance(place, new(x, y, z)) < 0.001f;
+Check(At(Fly(0, 0, 1, 0, 0), 0, 0, -1) && At(Fly(MathF.PI / 2, 0, 1, 0, 0), -1, 0, 0), "ahead follows where the camera looks");
+Check(At(Fly(0, -MathF.PI / 2, 1, 0, 0), 0, -1, 0), "ahead goes down when the camera looks down");
+Check(At(Fly(0, 0, 0, 1, 0), 1, 0, 0) && At(Fly(0, -1.5f, 0, 1, 0), 1, 0, 0) && At(Fly(MathF.PI / 2, 0, 0, 1, 0), 0, 0, -1), "right stays level");
+Check(At(Fly(0, -1, 0, 0, 1), 0, 1, 0), "up is the world's");
+Check(Near(Fly(0, 0, 1, 1, 0).Length(), 1), "two keys together are not faster");
+Check(Near(Fly(0, 0, 1, 0, 0, 2).Length(), 2) && Near(Fly(0, 0, 1, 0, 0, 1, true).Length(), 10) && Near(Fly(0, 0, 1, 0, 0, seconds: 5).Length(), 2), "speed, fast key and a stutter");
+Check(FreeFlight.Step(new(1, 2, 3), float.NaN, 0, 1, 0, 0, 1, false, 0.05f) == new System.Numerics.Vector3(1, 2, 3), "a non-number does not move the camera");
+Check(Near(FreeFlight.Faster(1, 1), 1.2f) && FreeFlight.Faster(1, 10) < 10 && FreeFlight.Faster(9, 5) == 10 && FreeFlight.Faster(0.06f, -5) == 0.05f, "the wheel changes the speed within limits");
+Check(new[] { 321, 322, 323, 324, 325, 326, 327, 348, 349, 350, 366, 448, 449 }.All(id => FreeFlightKeys.Takes(id, false))
+    && !new[] { 0, 1, 2, 5, 36, 37, 320, 328, 347, 351, 365, 367, 447, 450 }.Any(id => FreeFlightKeys.Takes(id, false)), "only the walking keys are taken");
+Check(Enumerable.Range(0, 600).Where(id => FreeFlightKeys.Takes(id, true)).SequenceEqual([366]) && FreeFlightKeys.TakesStick(3, false) && FreeFlightKeys.TakesStick(4, false)
+    && !FreeFlightKeys.TakesStick(5, false) && !FreeFlightKeys.TakesStick(3, true), "a locked camera gives the keys back");

@@ -9,7 +9,7 @@
 | 一键进退棚、棚色切换、站位 | Penumbra 1.7.2.1、Hyperborea 1.0.1.2 或 1.0.1.3 | 绿幕调用 Penumbra 的插件接口（IPC）导入棚包、临时启用并在退棚时撤销。Hyperborea 负责载入场地、记录回程和返回旅馆。若它的 Enable 开关由绿幕打开，退棚后绿幕会恢复原状态。 |
 | 拉远视距、接近垂直俯拍、隐藏本人名牌、角色淡出 | 基础组合 | 绿幕直接使用客户端的镜头和角色数据。调视距和俯仰范围都能在没有 Cammy 的情况下工作。 |
 | 把当前目标替换为怪物或 Boss | 基础组合 | 绿幕从本机游戏表读取模型行，调用 Penumbra 重绘目标。Anamnesis 和 Brio 都无需安装。 |
-| 自由移动镜头 | 基础组合，再加 Cammy 2.1.1.2 | 绿幕调用 Cammy 的 `/cammy freecam` 命令，读取其开关状态。 |
+| 自由移动镜头 | 基础组合 | 绿幕自带。打开时接管游戏询问镜头位置和移动按键的函数，关闭时交还。勾选「改用 Cammy 的自由镜头」后，改为调用 Cammy 2.1.1.2 的 `/cammy freecam` 命令并读取其开关状态。 |
 | 拍角色实际施放的技能 | 基础组合 | 绿幕截取黑棚原帧并生成供「添加」混合使用的发光图。 |
 | 暂停一个地面预览，拍摄黑、白、绿三种底色 | 基础组合，再加 VFXEditor 1.9.4.6 和 Brio 0.8.0.12 | 从 VFXEditor 的 Spawn 窗口取唯一的 On Ground 预览，请 Brio 暂停和恢复该实例，由绿幕完成换色、截图和黑白复拍。恢复时预览可能从头播放。 |
 
@@ -21,7 +21,7 @@ Penumbra 通过 IPC 工作。Hyperborea、Cammy、VFXEditor 和 Brio 的适配�
 | --- | --- | --- |
 | Hyperborea | 一键进退棚适配层调用用户已加载的插件，站位调整沿用其 Compass 的操作方式。随附其 BSD 3-Clause 全文。 | [源码及许可证](https://github.com/kawaii/Hyperborea/blob/d059aa30fb037939a90b7b7f0bf3a2ea6ab46e3a/LICENCE.md) |
 | Penumbra | 棚包管理与目标重绘调用其 IPC。使用者自行安装。核对的发布源码根目录未提供整库许可证，本项目未打包 Penumbra 的实现或 DLL。 | [1.7.2.1 发布源码](https://github.com/xivdev/Penumbra/tree/1.7.2.1) |
-| Cammy | Freecam 由已安装的 Cammy 执行。绿幕负责按钮、状态读取和退棚还原。核对的版本根目录未提供整库许可证，本项目未打包 Cammy 的实现或 DLL。 | [v2.1.1.2 发布源码](https://github.com/UnknownX7/Cammy/tree/v2.1.1.2) |
+| Cammy | 可选。绿幕自带的自由镜头由本项目编写；镜头函数在表中的位置和角色移动计数的位置参考了 Cammy 与其 Hypostasis 库，并在游戏客户端里核对过。核对的版本根目录未提供整库许可证，本项目没有复制其代码，也未打包 Cammy 的实现或 DLL。 | [v2.1.1.2 发布源码](https://github.com/UnknownX7/Cammy/tree/v2.1.1.2) |
 | Anamnesis | 八个 Boss 预设的 `BNpcBase` / `BNpcName` 行号对应关系来自其 NPC 表。角色名称、模型和骨骼在用户客户端读取。普通视角的天气记录选择、角色透明度对应的字段也参考了 Anamnesis。随附其 MIT 全文和上游署名。 | [对应的 NPC 表](https://github.com/imchillin/Anamnesis/blob/243411ba43eec07868ce23fbcfa730f3e71c75a8/Anamnesis/Data/NpcNames.json) · [MIT](https://github.com/imchillin/Anamnesis/blob/243411ba43eec07868ce23fbcfa730f3e71c75a8/LICENSE) |
 | Brio | 切棚色参考了其同步更新天气与过渡时间的方式，绿幕自行实现这一操作。地面预览停帧才会调用已安装的 Brio 播放服务。Brio 的 GPLv3 实现由上游单独分发。 | [v0.8.0.12 源码](https://github.com/Etheirys/Brio/tree/v0.8.0.12) · [GPLv3](https://github.com/Etheirys/Brio/blob/v0.8.0.12/LICENSE) |
 | VFXEditor | 地面预览由已安装的编辑器提供。仓库中的离线 AVFX 检查脚本另使用了上游的粒子类型、混合模式名称和顺序，并核对了粒子字段。随附其 MIT 全文。 | [枚举定义](https://github.com/0ceal0t/Dalamud-VFXEditor/blob/49012104303caae373ac4b37b385a3affedca472/VFXEditor/Formats/AvfxFormat/Base/Enums.cs) · [MIT](https://github.com/0ceal0t/Dalamud-VFXEditor/blob/49012104303caae373ac4b37b385a3affedca472/LICENSE) |

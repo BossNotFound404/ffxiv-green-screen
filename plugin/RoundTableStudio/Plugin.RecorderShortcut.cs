@@ -6,6 +6,7 @@ namespace RoundTableStudio;
 public sealed partial class Plugin
 {
     private readonly ICallGateProvider<bool> studioTransition;
+    private readonly ICallGateProvider<(bool, System.Numerics.Vector3)> freeCameraPlace;
     private readonly ICallGateSubscriber<bool> recorderSceneUsage;
 
     private bool RecorderLoaded => pi.InstalledPlugins.Any(plugin => plugin.InternalName == "VfxRecorder" && plugin.IsLoaded);
