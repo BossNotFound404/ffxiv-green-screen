@@ -13,7 +13,7 @@
 | 拍角色实际施放的技能 | 基础组合 | 绿幕截取黑棚原帧并生成供「添加」混合使用的发光图。 |
 | 暂停一个地面预览，拍摄黑、白、绿三种底色 | 基础组合，再加 VFXEditor 1.9.4.6 和 Brio 0.8.0.12 | 从 VFXEditor 的 Spawn 窗口取唯一的 On Ground 预览，请 Brio 暂停和恢复该实例，由绿幕完成换色、截图和黑白复拍。恢复时预览可能从头播放。 |
 
-Penumbra 通过 IPC 工作。Hyperborea、Cammy、VFXEditor 和 Brio 的适配还会检查已加载程序的构建标识。上游同名插件升级后，应重新核对兼容性。[适配版本及主 DLL 校验值](studio-plugin.md)
+Penumbra 通过 IPC 工作。Hyperborea、Cammy、VFXEditor 和 Brio 的适配还会检查已加载程序的构建标识。没有实测过的 Hyperborea 版本在核对过所需功能、并由使用者确认后可以使用。上游同名插件升级后，应重新核对兼容性。[适配版本及主 DLL 校验值](studio-plugin.md)
 
 ## 源码和数据的来源
 

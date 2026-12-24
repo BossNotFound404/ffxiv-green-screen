@@ -278,3 +278,5 @@ Check(new[] { 321, 322, 323, 324, 325, 326, 327, 348, 349, 350, 366, 448, 449 }.
     && !new[] { 0, 1, 2, 5, 36, 37, 320, 328, 347, 351, 365, 367, 447, 450 }.Any(id => FreeFlightKeys.Takes(id, false)), "only the walking keys are taken");
 Check(Enumerable.Range(0, 600).Where(id => FreeFlightKeys.Takes(id, true)).SequenceEqual([366]) && FreeFlightKeys.TakesStick(3, false) && FreeFlightKeys.TakesStick(4, false)
     && !FreeFlightKeys.TakesStick(5, false) && !FreeFlightKeys.TakesStick(3, true), "a locked camera gives the keys back");
+
+HyperboreaChecks.Run(Check);

@@ -28,6 +28,8 @@ public sealed class StudioConfig : IPluginConfiguration
     public bool ShowLegacyCapture { get; set; }
     // The free camera of Cammy instead of the studio's own.
     public bool UseCammy { get; set; }
+    // The untested Hyperborea build the user agreed to use.
+    public Guid? AcceptedHyperborea { get; set; }
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -53,6 +55,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private int requestedModel;
     private Capture? returnAfterModelRestore;
     private readonly HyperboreaStudio travel;
+    private HyperboreaStudio.UntestedBuild? untested;   // waits for the user to agree
     private readonly CameraDistance camera = new();
     private readonly CameraFocus focus = new();
     private readonly Framing framing = new();
@@ -118,7 +121,7 @@ public sealed partial class Plugin : IDalamudPlugin
         previewFreeze = new PreviewFreeze(pi);
         targetModel = new StudioTargetModel(pi, targets, objects, data);
         nameplate = new NameplateVisibility(plates, objects, player);
-        travel = new HyperboreaStudio(pi, objects, player, client, condition);
+        travel = new HyperboreaStudio(pi, objects, player, client, condition, () => config!.AcceptedHyperborea);
         this.condition = condition;
         this.data = data;
         this.framework = framework;
@@ -233,7 +236,9 @@ public sealed partial class Plugin : IDalamudPlugin
         if (client.IsGPosing || InDuty || ChangingArea || character == 0 || client.TerritoryType != inn || !IsInn(inn))
             throw new InvalidOperationException("请先返回实际旅馆，等载入完成后再进棚。");
         // Before the set is imported or enabled: with another build there would be nothing but a mess to undo.
-        travel.RequireCompatible();
+        untested = null;
+        try { travel.RequireCompatible(); }
+        catch (HyperboreaStudio.UntestedBuild build) { untested = build; throw; }
         var installed = shelf.Find();
         if (installed == null)
         {
@@ -324,6 +329,11 @@ public sealed partial class Plugin : IDalamudPlugin
             run.EntryRequestedAt = 0;
             Save();
             journey = Journey.AwaitEnable;
+            if (!travel.MaySwitch)
+            {
+                status = "请在 Hyperborea 面板里勾选 Enable Hyperborea，勾上后会自动进棚。退棚后要自己取消勾选。";
+                return;
+            }
             RequestSwitch(true);
             status = "正在启用 Hyperborea，随后自动进棚。";
             return;
@@ -1023,6 +1033,16 @@ public sealed partial class Plugin : IDalamudPlugin
                 {
                     ImGui.BeginDisabled(RecorderUsingScene);
                     if (ImGui.Button("进入摄影棚", new Vector2(150, 34))) FromPanel(Begin);
+                    if (untested is { } build)
+                    {
+                        ImGui.SameLine();
+                        if (ImGui.Button("确认用这个版本进棚", new Vector2(0, 34))) FromPanel(() =>
+                        {
+                            config.AcceptedHyperborea = build.Module;
+                            Save();
+                            Begin();
+                        });
+                    }
                     ImGui.EndDisabled();
                     DrawEntrySettings();
                 }
@@ -1048,7 +1068,7 @@ public sealed partial class Plugin : IDalamudPlugin
                     DrawShot(run);
                     ImGui.EndDisabled();
                 }
-                if (journey is Journey.EntryHelp or Journey.ReturnHelp or Journey.RestoreHelp)
+                if (journey is Journey.EntryHelp or Journey.ReturnHelp or Journey.RestoreHelp || journey == Journey.AwaitEnable && switchRequested == null)
                 {
                     if (journey == Journey.EntryHelp && !run.Closing)
                     {

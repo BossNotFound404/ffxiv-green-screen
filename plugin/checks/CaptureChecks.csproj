@@ -11,5 +11,6 @@
     <Compile Include="../RoundTableStudio/FreeFlight.cs" Link="FreeFlight.cs" />
     <Compile Include="../RoundTableStudio/StagePackage.cs" Link="StagePackage.cs" />
     <Compile Include="../RoundTableStudio/RestoreSteps.cs" Link="RestoreSteps.cs" />
+    <Compile Include="../RoundTableStudio/HyperboreaShape.cs" Link="HyperboreaShape.cs" />
   </ItemGroup>
 </Project>
