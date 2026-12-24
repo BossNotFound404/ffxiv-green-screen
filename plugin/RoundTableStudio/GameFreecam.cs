@@ -117,8 +117,9 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
         }
         var input = (InputData*)UIInputData.Instance();
         if (input == null) return true;
+        if (still) return true;
         if (pressed!.Original(input, FreeFlightKeys.Lock) != 0) SetLocked(!locked);
-        if (locked || still) return true;
+        if (locked) return true;
         bool Down(int id) => down!.Original(input, id) != 0;
         float Way(bool more, bool less) => (more ? 1 : 0) - (less ? 1 : 0);
         var ahead = Way(Down(FreeFlightKeys.Forward) || Down(FreeFlightKeys.ForwardAndSteer)
@@ -131,6 +132,14 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
         if (!io.WantCaptureMouse && input->UIFilteredCursorInputs.MouseWheel is not 0 and var notches) Speed = FreeFlight.Faster(Speed, notches);
         if (ahead != 0 || right != 0 || up != 0)
             place = FreeFlight.Step(place, camera->DirH, camera->DirV, ahead, right, up, Speed, io.KeyShift, seconds);
+        return true;
+    }
+
+    // The recorder puts the camera back where an effect was tried.
+    internal bool MoveTo(Vector3 to)
+    {
+        if (!Active || !float.IsFinite(to.X) || !float.IsFinite(to.Y) || !float.IsFinite(to.Z)) return false;
+        place = to;
         return true;
     }
 

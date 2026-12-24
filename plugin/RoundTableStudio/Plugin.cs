@@ -160,6 +160,8 @@ public sealed partial class Plugin : IDalamudPlugin
         // Whether the studio's own free camera is on, and where. The recorder asks.
         freeCameraPlace = pi.GetIpcProvider<(bool, Vector3)>("RoundTableStudio.FreeCamera");
         freeCameraPlace.RegisterFunc(() => (freecam.Own.Active, freecam.Own.Place));
+        moveFreeCamera = pi.GetIpcProvider<Vector3, bool>("RoundTableStudio.MoveFreeCamera");
+        moveFreeCamera.RegisterFunc(to => !disposed && framework.IsInFrameworkUpdateThread && freecam.Own.MoveTo(to));
         pi.UiBuilder.Draw += Draw;
         pi.UiBuilder.OpenMainUi += Show;
         framework.Update += Tick;
@@ -1269,6 +1271,7 @@ public sealed partial class Plugin : IDalamudPlugin
         if (localMapFrame is { } pendingFrame) CancelLocalMapFrame(pendingFrame);
         studioTransition.UnregisterFunc();
         freeCameraPlace.UnregisterFunc();
+        moveFreeCamera.UnregisterFunc();
         framework.Update -= Tick;
         pi.UiBuilder.Draw -= Draw;
         pi.UiBuilder.OpenMainUi -= Show;
