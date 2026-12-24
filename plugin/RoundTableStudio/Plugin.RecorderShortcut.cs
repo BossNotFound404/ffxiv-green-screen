@@ -8,6 +8,7 @@ public sealed partial class Plugin
     private readonly ICallGateProvider<bool> studioTransition;
     private readonly ICallGateProvider<(bool, System.Numerics.Vector3)> freeCameraPlace;
     private readonly ICallGateProvider<System.Numerics.Vector3, bool> moveFreeCamera;
+    private readonly ICallGateProvider<float, bool> moveCharacterHeight;
     private readonly ICallGateSubscriber<bool> recorderSceneUsage;
 
     private bool RecorderLoaded => pi.InstalledPlugins.Any(plugin => plugin.InternalName == "VfxRecorder" && plugin.IsLoaded);
@@ -22,6 +23,33 @@ public sealed partial class Plugin
             if (leaving.HasAction) leaving.InvokeAction();
         }
         catch (Exception e) { log.Warning(e, "The recorder could not prepare for the scene change"); }
+    }
+
+    // The recorder's batch stands the character where an effect was tried. It asks while it uses the scene
+    // itself, so that does not count as busy here; everything else the button asks for does.
+    private bool SetCharacterHeight(float height)
+    {
+        if (disposed || !framework.IsInFrameworkUpdateThread || !float.IsFinite(height) || Math.Abs(height) > 1000 || objects.LocalPlayer is not { } actor) return false;
+        try
+        {
+            var target = actor.Position with { Y = height };
+            if (localMap is { } capture)
+            {
+                if (!CanShootInLocalMap(capture.Run)) return false;
+                travel.MoveWithinLocalMap(capture.Host, capture.Territory, capture.Layout, target);
+            }
+            else
+            {
+                if (config.Pending is not { } run || !CanShootInStudio(run)) return false;
+                travel.MoveWithinStudio(run.Inn, run.Character, target);
+            }
+            return true;
+        }
+        catch (Exception e)
+        {
+            log.Warning(e, "The recorder could not move the character to height {Height}", height);
+            return false;
+        }
     }
 
     // Set while a loaded recorder cannot say whether it is capturing.
