@@ -59,10 +59,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private CameraRange? shownCamera;
     private FoVRange? shownFoV;
     private bool? shownFreecam;
-    private float requestedDistance = 30;
-    private float requestedMagnification = 2;
     private bool keepFraming;
-    private float requestedOpacity = 0.01f;
     private bool applyFirstColor;
     private bool resumeExtendedRange;
     private float? resumeDistance;
@@ -996,222 +993,6 @@ public sealed partial class Plugin : IDalamudPlugin
         Save();
     }
 
-    private void DrawFocus(Capture run)
-    {
-        if (shownFoV is not { } live) return;
-        void Apply(float value) => FromPanel(() =>
-        {
-            RequireShooting(run);
-            cameraNotice = "";
-            try { Magnify(value); }
-            catch (InvalidOperationException e) { cameraNotice = e.Message; }
-            nextTick = 0;
-        });
-        ImGui.TextUnformatted($"焦距放大 {focus.Magnification(live):0.0} 倍　视角 {live.Current * 180 / MathF.PI:0.0}°（FoV {live.Current:0.000}）");
-        if (ImGui.Button("1 倍（还原）")) Apply(1);
-        ImGui.SameLine();
-        if (ImGui.Button("2 倍")) Apply(2);
-        ImGui.SameLine();
-        if (ImGui.Button("4 倍")) Apply(4);
-        ImGui.SetNextItemWidth(110);
-        ImGui.InputFloat("指定倍率", ref requestedMagnification, 0.5f, 1, "%.1f");
-        ImGui.SameLine();
-        if (ImGui.Button("应用倍率")) Apply(requestedMagnification);
-        ImGui.BeginDisabled(shownFreecam == true);
-        ImGui.Checkbox("放大时同时拉远镜头（特效大小不变）", ref keepFraming);
-        ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("不勾选：只放大画面，镜头位置不变。\n勾选：放大的同时把镜头拉远，特效大小不变、透视变小。自由镜头里不可用。\n有的特效在镜头太远时会缺少一部分，请先对比远近两个机位。");
-        if (ImGui.Button("垂直俯视")) FromPanel(() =>
-        {
-            RequireShooting(run);
-            cameraNotice = "";
-            var free = freecam.Read() == true;
-            if (!free && !camera.PitchEnabled) camera.EnablePitch();
-            focus.LookStraightDown(free);
-        });
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("把镜头转到正下方。普通镜头和自由镜头都可用。");
-    }
-
-    private void DrawShot(Capture run)
-    {
-        if (!ImGui.TreeNode("拍摄设置")) return;
-        if (shownCamera is { } range)
-        {
-            ImGui.TextUnformatted($"镜头距离 {range.Current:0.0}　滚轮上限 {range.Maximum:0.0}");
-            ImGui.SetNextItemWidth(110);
-            if (ImGui.InputFloat("指定距离", ref requestedDistance, 1, 5, "%.1f")) cameraNotice = "";
-            if (ImGui.Button("扩展至 100")) FromCameraPanel(run, camera.Enable);
-            ImGui.SameLine();
-            if (ImGui.Button("应用距离")) FromCameraPanel(run, () => camera.SetDistance(requestedDistance));
-            ImGui.SameLine();
-            if (ImGui.Button("还原视距")) FromCameraPanel(run, () => { ForgetSavedShot(); camera.RestoreDistance(); });
-        }
-        DrawFocus(run);
-        if (cameraNotice.Length != 0) ImGui.TextWrapped(cameraNotice);
-        ImGui.BeginDisabled(!shownFreecam.HasValue);
-        var enableFreecam = shownFreecam != true;
-        if (ImGui.Button(enableFreecam ? "开启自由镜头" : "关闭自由镜头"))
-            FromPanel(() =>
-            {
-                RequireShooting(run);
-                var opening = enableFreecam && freecam.Read() == false;
-                if (opening)
-                {
-                    // A free camera brings its own limits. Return the world camera to
-                    // its baseline before those are put in place.
-                    if (camera.Enabled || camera.HasDistance) resumeDistance = CameraDistance.Read()?.Current;
-                    resumeFoV = focus.Applied ?? resumeFoV;
-                    resumeExtendedRange |= camera.Enabled;
-                    camera.Restore();
-                    focus.Restore();
-                }
-                setPitchOnEntry = true;
-                freecamSeen = Environment.TickCount64;
-                freecam.Set(enableFreecam);
-                // The free camera has its own limits, which it replaces when it closes.
-                if (opening && resumeFoV is { } angle) focus.Set(angle);
-                cameraNotice = "";
-                nextTick = 0;
-            });
-        ImGui.EndDisabled();
-        if (!shownFreecam.HasValue)
-        {
-            ImGui.SameLine();
-            ImGui.TextDisabled(config.UseCammy ? "需要启用 Cammy 2.1.1.2" : freecam.Own.Problem ?? "");
-        }
-        if (freecam.Own.Active)
-        {
-            var free = freecam.Own;
-            ImGui.TextUnformatted($"移动键飞行，跳跃键上升，Shift 加速，滚轮调速度（{free.Speed:0.0#} 倍）");
-            var stay = free.Locked;
-            if (ImGui.Checkbox("锁定镜头，让角色走动", ref stay)) FromPanel(() => free.SetLocked(stay));
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("镜头停在原地，按键重新控制角色。也可以按「由近到远选中敌人」键（默认 Tab）切换。");
-        }
-        else
-        {
-            ImGui.BeginDisabled(shownFreecam == true);
-            var cammy = config.UseCammy;
-            if (ImGui.Checkbox("改用 Cammy 的自由镜头", ref cammy)) FromPanel(() => { config.UseCammy = cammy; Save(); nextTick = 0; });
-            ImGui.EndDisabled();
-        }
-        if (shownOpacity.HasValue)
-        {
-            ImGui.TextUnformatted($"当前角色透明度 {shownOpacity:0.00}");
-            ImGui.SetNextItemWidth(110);
-            ImGui.InputFloat("指定透明度", ref requestedOpacity, 0.01f, 0.1f, "%.2f");
-            if (ImGui.Button("设为 0.01")) FromPanel(() => { RequireShooting(run); opacity.Apply(Character); });
-            ImGui.SameLine();
-            if (ImGui.Button("应用透明度")) FromPanel(() => { RequireShooting(run); opacity.Apply(Character, requestedOpacity); });
-            ImGui.SameLine();
-            if (ImGui.Button("还原透明度")) FromPanel(() => { RequireShooting(run); opacity.Restore(Character); });
-        }
-        var hidePlate = nameplate.Hidden;
-        if (ImGui.Checkbox("隐藏本人头顶名牌", ref hidePlate))
-            FromPanel(() =>
-            {
-                RequireShooting(run);
-                if (hidePlate) nameplate.Hide(Character, localMap != null ? () => CanShootInLocalMap(run) : null);
-                else nameplate.Restore();
-            });
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("一起隐藏自己的角色名、称号和职业图标。");
-        if (ImGui.TreeNode("替换目标模型"))
-        {
-            ImGui.TextUnformatted("当前目标　" + (shownTarget ?? "请在游戏中选中角色，可选本人"));
-            bossModels ??= BossModelCatalog.Read(data);
-            if (bossModels.Count != 0 && ImGui.BeginCombo("怪物 / Boss", bossModels.FirstOrDefault(m => m.ModelId == requestedModel).Name ?? "选择模型"))
-            {
-                foreach (var boss in bossModels)
-                    if (ImGui.Selectable($"{boss.Name}###{boss.ModelId}", boss.ModelId == requestedModel)) requestedModel = boss.ModelId;
-                ImGui.EndCombo();
-            }
-            ImGui.SetNextItemWidth(130);
-            ImGui.InputInt("模型编号", ref requestedModel);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("也可直接输入 ModelChara 表中的行号。");
-            ImGui.BeginDisabled(shownTarget == null || requestedModel <= 0 || targetModel.IsRedrawing);
-            if (ImGui.Button("替换当前目标"))
-            {
-                int id = requestedModel;
-                FromPanel(() =>
-                {
-                    RequireShooting(run);
-                    targetModel.Apply(id, localMap != null);
-                    nextTick = 0;
-                });
-            }
-            ImGui.EndDisabled();
-            if (targetModel.IsActive)
-            {
-                ImGui.SameLine();
-                if (ImGui.Button("还原目标模型"))
-                    FromPanel(() => { RequireShooting(run); targetModel.Restore(); nextTick = 0; });
-                ImGui.TextUnformatted("已替换　" + targetModel.OriginalTargetName);
-            }
-            ImGui.TreePop();
-        }
-        if (shownPosition is { } position)
-        {
-            ImGui.TextUnformatted($"当前位置　{position.X:0.00}，{position.Y:0.00}，{position.Z:0.00}");
-            ImGui.InputFloat3("目标 X / Y / Z", ref requestedPosition);
-            if (ImGui.Button("调整站位")) FromPanel(() =>
-            {
-                RequireShooting(run);
-                positionOnEntry = false;
-                if (localMap is { } capture)
-                    travel.MoveWithinLocalMap(capture.Host, capture.Territory, capture.Layout, requestedPosition);
-                else travel.MoveWithinStudio(run.Inn, run.Character, requestedPosition);
-                status = "已应用站位。";
-            });
-            if (localMap == null)
-            {
-                ImGui.SameLine();
-                if (ImGui.Button("记住当前站位")) FromPanel(() =>
-                {
-                    RequireStudio(run);
-                    if (objects.LocalPlayer is not { } actor) return;
-                    entryPosition = requestedPosition = actor.Position;
-                    config.UseSpawn = true;
-                    SavePosition();
-                    status = "下次进棚将回到这个站位。";
-                });
-            }
-        }
-        if (localMap == null)
-        {
-            var neutral = config.NeutralLamps;
-            if (ImGui.Checkbox("中性白光（场景灯改为白色）", ref neutral)) FromPanel(() =>
-            {
-                RequireStudio(run);
-                ReportLamps(neutral ? "开启中性白光之前" : "关闭中性白光之前");
-                config.NeutralLamps = neutral;
-                Save();
-                if (neutral) NeutralizeLamps(run);
-                else
-                {
-                    run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
-                    Stage.RestoreLayoutLamps();
-                }
-                ReportLamps(neutral ? "开启中性白光之后" : "关闭中性白光之后");
-                lampReportAt = Environment.TickCount64 + 3000;
-            });
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("把场地原有的彩色灯（包括中央的青绿色顶灯）临时改成同样亮度的白光，退棚后恢复。\n会影响受灯光照亮的特效颜色，录制前后请保持同一设置。");
-        }
-        if (shownLight.HasValue && ImGui.TreeNode("游戏角色照明"))
-        {
-            ImGui.TextUnformatted($"当前值  {shownLight}/100");
-            if (ImGui.Button("设为 60")) FromPanel(() => SetLight(run, 60));
-            ImGui.SameLine();
-            if (ImGui.Button("设为 100")) FromPanel(() => SetLight(run, 100));
-            ImGui.SameLine();
-            if (ImGui.Button("还原照明")) FromPanel(() => SetLight(run, null));
-            ImGui.TreePop();
-        }
-        var legacy = config.ShowLegacyCapture;
-        if (ImGui.Checkbox("显示旧的拍摄按钮（拍角色技能 / 拍地面预览）", ref legacy)) { config.ShowLegacyCapture = legacy; Save(); }
-        ImGui.TreePop();
-    }
-
     private void Draw()
     {
         if (LocalMapsEnabled) localMapViewport = ImGui.GetMainViewport().ID;
@@ -1222,7 +1003,7 @@ public sealed partial class Plugin : IDalamudPlugin
         if (ImGui.Begin("Green Screen / 绿幕###RoundTableStudio", ref open, ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.PushTextWrapPos(450);
-            DrawRecorderShortcut();
+            if (recorderFault is { } fault) ImGui.TextWrapped(fault);
             if (status.Length != 0)
             {
                 ImGui.TextWrapped(status);
@@ -1241,7 +1022,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 else
                 {
                     ImGui.BeginDisabled(RecorderUsingScene);
-                    if (ImGui.Button("进入摄影棚")) FromPanel(Begin);
+                    if (ImGui.Button("进入摄影棚", new Vector2(150, 34))) FromPanel(Begin);
                     ImGui.EndDisabled();
                     DrawEntrySettings();
                 }
@@ -1251,12 +1032,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 var ready = showColors && !run.Closing && run.SeenStudio && returnAfterModelRestore == null;
                 var recorderUsingScene = RecorderUsingScene;
                 ImGui.BeginDisabled(!ready || recorderUsingScene || export is { SceneReleased: false });
-                foreach (var (label, id) in Stage.Colors)
-                {
-                    if (!run.SupportsColor(id)) continue;
-                    if (id != Stage.Colors[0].Id) ImGui.SameLine();
-                    if (ImGui.RadioButton(label, selectedColor == id)) FromPanel(() => Color(run, id));
-                }
+                DrawColors(run);
                 ImGui.EndDisabled();
                 if (ready)
                 {
@@ -1268,7 +1044,6 @@ public sealed partial class Plugin : IDalamudPlugin
                         DrawExport(run);
                         ImGui.EndDisabled();
                     }
-                    else DrawCaptureHint();
                     ImGui.BeginDisabled(recorderUsingScene || export is { SceneReleased: false });
                     DrawShot(run);
                     ImGui.EndDisabled();
@@ -1288,7 +1063,9 @@ public sealed partial class Plugin : IDalamudPlugin
                 ImGui.BeginDisabled(RecorderBlocksLeaving || journey is Journey.Entering or Journey.Returning || switchRequested == false);
                 if (ImGui.Button(journey == Journey.RestoreHelp ? "重试还原" : run.Closing ? "重试退棚" : run.SeenStudio ? "退棚" : "取消进棚")) FromPanel(() => End(run));
                 ImGui.EndDisabled();
+                if (RecorderLoaded) ImGui.SameLine();
             }
+            DrawRecorderShortcut();
             ImGui.PopTextWrapPos();
         }
         ImGui.End();

@@ -111,16 +111,15 @@ public sealed partial class Plugin
 
     // The recorder replaced the two capture buttons of v0.8: it exports layers and transparent
     // pictures from the game's own drawing, without freezing a preview or photographing it.
-    private void DrawCaptureHint() => ImGui.TextWrapped(RecorderLoaded
-        ? "要导出特效素材或透明图，请点上面的「打开特效采集」。"
-        : "要导出特效素材或透明图，请安装并启用特效录制器（VFX Recorder）。");
-
     private void DrawRecorderShortcut()
     {
-        if (RecorderLoaded && ImGui.Button("打开特效采集"))
-            FromPanel(() => commands.ProcessCommand("/vfxrec"));
+        if (!RecorderLoaded)
+        {
+            ImGui.TextWrapped("要录特效素材，请安装并启用特效录制器（VFX Recorder）。");
+            return;
+        }
+        if (ImGui.Button("打开特效录制")) FromPanel(() => commands.ProcessCommand("/vfxrec"));
         // Step 10: choosing and playing an effect, and opening VFXEditor, moved to the recorder.
-        if (RecorderLoaded && ImGui.IsItemHovered()) ImGui.SetTooltip("选特效、播放特效、打开 VFXEditor 都在特效录制器里。");
-        if (recorderFault is { } fault) ImGui.TextWrapped(fault);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("选特效、播放特效、打开 VFXEditor 都在特效录制器里。");
     }
 }
