@@ -9,6 +9,7 @@ public sealed partial class Plugin
     private readonly ICallGateProvider<(bool, System.Numerics.Vector3)> freeCameraPlace;
     private readonly ICallGateProvider<System.Numerics.Vector3, bool> moveFreeCamera;
     private readonly ICallGateProvider<float, bool> moveCharacterHeight;
+    private readonly ICallGateProvider<System.Numerics.Vector3, bool> moveCharacter;
     private readonly ICallGateSubscriber<bool> recorderSceneUsage;
 
     private bool RecorderLoaded => pi.InstalledPlugins.Any(plugin => plugin.InternalName == "VfxRecorder" && plugin.IsLoaded);
@@ -27,12 +28,16 @@ public sealed partial class Plugin
 
     // The recorder's batch stands the character where an effect was tried. It asks while it uses the scene
     // itself, so that does not count as busy here; everything else the button asks for does.
-    private bool SetCharacterHeight(float height)
+    private bool SetCharacterHeight(float height) =>
+        !disposed && framework.IsInFrameworkUpdateThread && objects.LocalPlayer is { } actor && MoveCharacter(actor.Position with { Y = height });
+
+    // The whole place. Nothing asks for it yet: the recorder keeps the place with each view, for scenes where it matters.
+    private bool MoveCharacter(System.Numerics.Vector3 target)
     {
-        if (disposed || !framework.IsInFrameworkUpdateThread || !float.IsFinite(height) || Math.Abs(height) > 1000 || objects.LocalPlayer is not { } actor) return false;
+        static bool Near(float value) => float.IsFinite(value) && Math.Abs(value) <= 1000;
+        if (disposed || !framework.IsInFrameworkUpdateThread || !Near(target.X) || !Near(target.Y) || !Near(target.Z) || objects.LocalPlayer == null) return false;
         try
         {
-            var target = actor.Position with { Y = height };
             if (localMap is { } capture)
             {
                 if (!CanShootInLocalMap(capture.Run)) return false;
@@ -47,7 +52,7 @@ public sealed partial class Plugin
         }
         catch (Exception e)
         {
-            log.Warning(e, "The recorder could not move the character to height {Height}", height);
+            log.Warning(e, "The recorder could not move the character to {Place}", target);
             return false;
         }
     }

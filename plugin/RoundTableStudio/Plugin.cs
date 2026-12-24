@@ -164,6 +164,8 @@ public sealed partial class Plugin : IDalamudPlugin
         moveFreeCamera.RegisterFunc(to => !disposed && framework.IsInFrameworkUpdateThread && freecam.Own.MoveTo(to));
         moveCharacterHeight = pi.GetIpcProvider<float, bool>("RoundTableStudio.SetCharacterHeight");
         moveCharacterHeight.RegisterFunc(SetCharacterHeight);
+        moveCharacter = pi.GetIpcProvider<Vector3, bool>("RoundTableStudio.MoveCharacter");
+        moveCharacter.RegisterFunc(MoveCharacter);
         pi.UiBuilder.Draw += Draw;
         pi.UiBuilder.OpenMainUi += Show;
         framework.Update += Tick;
@@ -1275,6 +1277,7 @@ public sealed partial class Plugin : IDalamudPlugin
         freeCameraPlace.UnregisterFunc();
         moveFreeCamera.UnregisterFunc();
         moveCharacterHeight.UnregisterFunc();
+        moveCharacter.UnregisterFunc();
         framework.Update -= Tick;
         pi.UiBuilder.Draw -= Draw;
         pi.UiBuilder.OpenMainUi -= Show;
