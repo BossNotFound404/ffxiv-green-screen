@@ -39,6 +39,18 @@ internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable 
         catch (EnableRequired) { return false; }
     }
 
+    // Whether this build can take the player there and back, before anything is changed for it.
+    public void RequireCompatible()
+    {
+        var host = FindHost();
+        _ = Method(host.Utils, "LoadZone", typeof(uint), typeof(bool), typeof(bool),
+            typeof(int), typeof(int), typeof(int), typeof(int), typeof(int));
+        foreach (var name in new[] { "Revert", "CanUse", "IsInInnInternal" }) _ = Method(host.Utils, name);
+        _ = Method(host.Utils, "CanEnablePlugin", typeof(List<string>).MakeByRefType());
+        _ = Method(host.Ui, "DrawNeo");
+        _ = (Field(host.Ui, "SavedPos"), host.SavedZone);
+    }
+
     // ImGui queues a named widget for the following frame. Only draw the host's
     // control if the same session still needs the change when that frame arrives.
     public bool DrawSwitch(Capture run, bool enable, ref int queuedFrame, Action save)

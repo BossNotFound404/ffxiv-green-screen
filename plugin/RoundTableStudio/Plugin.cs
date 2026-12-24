@@ -81,6 +81,8 @@ public sealed partial class Plugin : IDalamudPlugin
     private bool? switchRequested;
     private int switchFrame = -1;
     private long switchDeadline;
+    private long drawnAt;
+    private long observeAt;
     private long travelDeadline;
     private bool open;
     private bool neutralToplights;
@@ -233,6 +235,8 @@ public sealed partial class Plugin : IDalamudPlugin
             throw new InvalidOperationException("请在 Hyperborea 中点 Revert 回到原旅馆，再进入 448 摄影棚。");
         if (client.IsGPosing || InDuty || ChangingArea || character == 0 || client.TerritoryType != inn || !IsInn(inn))
             throw new InvalidOperationException("请先返回实际旅馆，等载入完成后再进棚。");
+        // Before the set is imported or enabled: with another build there would be nothing but a mess to undo.
+        travel.RequireCompatible();
         var installed = shelf.Find();
         if (installed == null)
         {
@@ -560,9 +564,19 @@ public sealed partial class Plugin : IDalamudPlugin
         }
         TickExport();
         if (export?.SceneReleased != false && exportOpacity.Active) exportOpacity.Observe(Character);
+        // The switch is an ImGui control: while the game's interface is hidden it waits for it to come back.
+        if (switchRequested.HasValue && Environment.TickCount64 - drawnAt > 500) switchDeadline = Environment.TickCount64 + 8000;
         if (switchRequested is bool switching && Environment.TickCount64 >= switchDeadline)
             SwitchFailed(switching, new InvalidOperationException("Hyperborea 开关操作超时。"));
-        if (opacity.Active || camera.HasChanges || focus.HasChanges || nameplate.Hidden || freecam.Owned || targetModel.IsActive) Act(ObserveShot);
+        if (Environment.TickCount64 >= observeAt &&
+            (opacity.Active || camera.HasChanges || focus.HasChanges || nameplate.Hidden || freecam.Owned || targetModel.IsActive))
+        {
+            // Its own pause after a failure: it must not put off leaving the studio below.
+            var due = nextTick;
+            nextTick = 0;
+            Act(ObserveShot);
+            (observeAt, nextTick) = (nextTick, due);
+        }
         if ((config.Pending == null && import == null && localMap == null) || Environment.TickCount64 < nextTick) return;
         nextTick = Environment.TickCount64 + (showShooting && open ? 80 : 350);
         if (import.HasValue) { Act(WaitForImport); return; }
@@ -675,8 +689,19 @@ public sealed partial class Plugin : IDalamudPlugin
         ApplyCameraSettings();
         if (positionOnEntry && (shownPosition.HasValue || Environment.TickCount64 >= positionDeadline))
         {
-            positionOnEntry = false;
-            Act(() => travel.CompleteArrival(run.Inn, character));
+            // The place may not be ready yet: tried again until the deadline, and said only then.
+            try
+            {
+                travel.CompleteArrival(run.Inn, character);
+                positionOnEntry = false;
+            }
+            catch (Exception) when (Environment.TickCount64 < positionDeadline) { }
+            catch (Exception e)
+            {
+                positionOnEntry = false;
+                status = "没有站到指定的进棚坐标，请用「调整站位」。" + e.GetBaseException().Message;
+                log.Warning(e, "Could not take the place chosen for entering");
+            }
         }
     }
 
@@ -1190,6 +1215,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private void Draw()
     {
         if (LocalMapsEnabled) localMapViewport = ImGui.GetMainViewport().ID;
+        drawnAt = Environment.TickCount64;
         DrawSwitch();
         if (!open) return;
         ImGui.SetNextWindowSize(new System.Numerics.Vector2(475, 0), ImGuiCond.FirstUseEver);
@@ -1272,16 +1298,20 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (disposed) return;
         disposed = true;
-        if (localMapFrame is { } pendingFrame) CancelLocalMapFrame(pendingFrame);
-        studioTransition.UnregisterFunc();
-        freeCameraPlace.UnregisterFunc();
-        moveFreeCamera.UnregisterFunc();
-        moveCharacterHeight.UnregisterFunc();
-        moveCharacter.UnregisterFunc();
-        framework.Update -= Tick;
-        pi.UiBuilder.Draw -= Draw;
-        pi.UiBuilder.OpenMainUi -= Show;
-        commands.RemoveHandler("/rtstudio");
+        // Each on its own: whatever fails here, the settings and the hooks below still have to go.
+        var detach = new RestoreSteps();
+        if (localMapFrame is { } pendingFrame) detach.Try(() => CancelLocalMapFrame(pendingFrame));
+        detach.Try(studioTransition.UnregisterFunc);
+        detach.Try(freeCameraPlace.UnregisterFunc);
+        detach.Try(moveFreeCamera.UnregisterFunc);
+        detach.Try(moveCharacterHeight.UnregisterFunc);
+        detach.Try(moveCharacter.UnregisterFunc);
+        detach.Try(() => framework.Update -= Tick);
+        detach.Try(() => pi.UiBuilder.Draw -= Draw);
+        detach.Try(() => pi.UiBuilder.OpenMainUi -= Show);
+        detach.Try(() => commands.RemoveHandler("/rtstudio"));
+        try { detach.ThrowIfFailed(); }
+        catch (InvalidOperationException e) { log.Warning(e, "Could not unregister everything"); }
         if (config.Pending is { } closing)
         {
             closing.Closing = true;
@@ -1307,7 +1337,15 @@ public sealed partial class Plugin : IDalamudPlugin
             else framework.RunOnFrameworkThread(CleanupOnUnload).GetAwaiter().GetResult();
         }
         catch (Exception e) { log.Warning(e, "Studio cleanup pending on next load"); }
-        finally { nameplate.Restore(false); targetModel.Detach(); freecam.Dispose(); }
+        finally
+        {
+            var last = new RestoreSteps();
+            last.Try(() => nameplate.Restore(false));
+            last.Try(targetModel.Detach);
+            last.Try(freecam.Dispose);
+            try { last.ThrowIfFailed(); }
+            catch (InvalidOperationException e) { log.Warning(e, "Could not take everything down"); }
+        }
     }
 
     private void CleanupOnUnload()
