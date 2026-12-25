@@ -1009,6 +1009,13 @@ public sealed partial class Plugin : IDalamudPlugin
         drawnAt = Environment.TickCount64;
         DrawSwitch();
         if (!open) return;
+        PanelLook.Push();
+        try { DrawWindow(); }
+        finally { PanelLook.Pop(); }
+    }
+
+    private void DrawWindow()
+    {
         ImGui.SetNextWindowSize(new System.Numerics.Vector2(475, 0), ImGuiCond.FirstUseEver);
         if (ImGui.Begin("Green Screen / 绿幕###RoundTableStudio", ref open, ImGuiWindowFlags.AlwaysAutoResize))
         {
@@ -1032,7 +1039,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 else
                 {
                     ImGui.BeginDisabled(RecorderUsingScene);
-                    if (ImGui.Button("进入摄影棚", new Vector2(150, 34))) FromPanel(Begin);
+                    if (PanelLook.Primary("进入摄影棚", new Vector2(150, 34))) FromPanel(Begin);
                     if (untested is { } build)
                     {
                         ImGui.SameLine();
@@ -1073,7 +1080,7 @@ public sealed partial class Plugin : IDalamudPlugin
                     if (journey == Journey.EntryHelp && !run.Closing)
                     {
                         ImGui.BeginDisabled(recorderUsingScene);
-                        if (ImGui.Button("继续进棚")) FromPanel(() => RetryEntry(run));
+                        if (PanelLook.Primary("继续进棚")) FromPanel(() => RetryEntry(run));
                         ImGui.EndDisabled();
                         ImGui.SameLine();
                     }
