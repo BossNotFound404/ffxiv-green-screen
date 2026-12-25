@@ -8,8 +8,8 @@ Green Screen 是 FF14 的摄影棚插件。在旅馆输入 `/rtstudio`，点「�
 
 | 版本 | 在哪里 | 状态 |
 |---|---|---|
-| **v0.9.2** | `main` 分支 · [Releases](https://github.com/BossNotFound404/ffxiv-green-screen/releases) | 稳定版，已发布 |
-| **0.10.0** | [`dev/0.10` 分支](https://github.com/BossNotFound404/ffxiv-green-screen/tree/dev/0.10) | 候选版，功能已经做完，作者在国服实测过 |
+| **v0.10.0** | `main` 分支 · [Releases](https://github.com/BossNotFound404/ffxiv-green-screen/releases) | 稳定版，作者在国服实测过 |
+| v0.9.2 | [v0.9.2](https://github.com/BossNotFound404/ffxiv-green-screen/releases/tag/v0.9.2) | 上一个稳定版 |
 
 0.10.0 主要的变化：
 
