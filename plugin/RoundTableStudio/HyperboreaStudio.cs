@@ -16,7 +16,7 @@ namespace RoundTableStudio;
 // Resolve the loaded plugin per operation so a reload cannot leave
 // us holding a delegate, configuration, or instance from its old context.
 internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable objects,
-    IPlayerState player, IClientState client, ICondition condition)
+    IPlayerState player, IClientState client, ICondition condition, Func<Guid?> accepted)
 {
     // Exact builds whose members were checked: 1.0.1.2 and 1.0.1.3.
     private static readonly Guid[] SupportedModules =
@@ -33,10 +33,34 @@ internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable 
 
     internal sealed class EnableRequired() : InvalidOperationException("请在旅馆勾选 Enable Hyperborea，录制棚会继续进棚。") { }
 
+    // A build that has everything the studio uses, but was never tested. The user decides, once per build.
+    internal sealed class UntestedBuild(Guid module, Version? version) : InvalidOperationException(
+        $"Hyperborea {version} 是新版本，还没有实测过。需要的功能都在，但不能保证行为没有变。确认使用后，要由你在它的面板里勾选和取消 Enable Hyperborea。")
+    {
+        internal Guid Module { get; } = module;
+    }
+
+    // Its own switch is only operated in a build that was tested.
+    public bool MaySwitch => hostAssembly != null && hostAssembly.TryGetTarget(out var known) && IsTested(known);
+
+    private static bool IsTested(Assembly assembly) => SupportedModules.Contains(assembly.ManifestModule.ModuleVersionId);
+
     public bool IsReady()
     {
         try { Resolve(); return true; }
         catch (EnableRequired) { return false; }
+    }
+
+    // Whether this build can take the player there and back, before anything is changed for it.
+    public void RequireCompatible()
+    {
+        var host = FindHost();
+        _ = Method(host.Utils, "LoadZone", typeof(uint), typeof(bool), typeof(bool),
+            typeof(int), typeof(int), typeof(int), typeof(int), typeof(int));
+        foreach (var name in new[] { "Revert", "CanUse", "IsInInnInternal" }) _ = Method(host.Utils, name);
+        _ = Method(host.Utils, "CanEnablePlugin", typeof(List<string>).MakeByRefType());
+        if (MaySwitch) _ = Method(host.Ui, "DrawNeo");
+        _ = (Field(host.Ui, "SavedPos"), host.SavedZone);
     }
 
     // ImGui queues a named widget for the following frame. Only draw the host's
@@ -47,6 +71,7 @@ internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable 
         if (player.ContentId != run.Character || client.TerritoryType != run.Inn || Stage.LoadedTerritory() != run.Inn)
             throw new InvalidOperationException("正在等待本角色回到原旅馆。");
         var host = FindHost();
+        if (!MaySwitch) throw new InvalidOperationException("这个版本的 Hyperborea 没有实测过，请在它的面板里自己切换。");
         bool before = host.Enabled;
         if (before == enable || !enable && (run.HyperOwner != host.Identity
             || run.HyperOrigin.HasValue && run.HyperOrigin != host.OriginIdentity))
@@ -275,17 +300,30 @@ internal sealed class HyperboreaStudio(IDalamudPluginInterface pi, IObjectTable 
             return active;
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
-            if (assembly.GetName().Name != "Hyperborea" || !SupportedModules.Contains(assembly.ManifestModule.ModuleVersionId)) continue;
+            if (assembly.GetName().Name != "Hyperborea" || !IsLoaded(assembly)) continue;
+            if (!IsTested(assembly))
+            {
+                string? missing;
+                try { missing = HyperboreaShape.Mismatch(name => assembly.GetType(name)); }
+                catch (Exception e) when (e is TypeLoadException or IOException or BadImageFormatException) { missing = e.GetType().Name; }
+                var version = assembly.GetName().Version;
+                if (missing != null)
+                    throw new InvalidOperationException($"Hyperborea {version} 和绿幕对不上（{missing}），没有改动任何东西。请等绿幕更新，或用它自己的 Load Zone 和 Revert。");
+                var module = assembly.ManifestModule.ModuleVersionId;
+                if (accepted() != module) throw new UntestedBuild(module, version);
+            }
             if (GetHost(assembly) is not { } host) continue;
             hostAssembly = new(assembly);
             return host;
         }
-        throw new InvalidOperationException("未找到已加载的适配版 Hyperborea（1.0.1.2 或 1.0.1.3），请检查插件安装或使用原面板。");
+        throw new InvalidOperationException("没有找到已加载的 Hyperborea，请检查它是否已安装并启用。");
     }
+
+    private bool IsLoaded(Assembly assembly) => pi.GetPlugin(assembly) is { InternalName: "Hyperborea", IsLoaded: true };
 
     private Host? GetHost(Assembly assembly)
     {
-        if (pi.GetPlugin(assembly) is not { InternalName: "Hyperborea", IsLoaded: true }) return null;
+        if (!IsLoaded(assembly)) return null;
         var main = assembly.GetType("Hyperborea.Hyperborea", true)!;
         var plugin = Field(main, "P").GetValue(null);
         if (plugin == null || !(bool)Field(main, "AllowedOperation").GetValue(plugin)!)

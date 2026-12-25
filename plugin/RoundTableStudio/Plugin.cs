@@ -20,6 +20,16 @@ public sealed class StudioConfig : IPluginConfiguration
     public float SpawnX { get; set; }
     public float SpawnY { get; set; }
     public float SpawnZ { get; set; }
+    public bool MuteEnvironmentSound { get; set; } = true;
+    // Version 2 turned both neutral options on, including for settings saved while they were off.
+    public bool NeutralEnvironment { get; set; } = true;
+    public bool NeutralLamps { get; set; } = true;
+    // The skill and ground preview captures of v0.8; the recorder replaces them.
+    public bool ShowLegacyCapture { get; set; }
+    // The free camera of Cammy instead of the studio's own.
+    public bool UseCammy { get; set; }
+    // The untested Hyperborea build the user agreed to use.
+    public Guid? AcceptedHyperborea { get; set; }
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -45,14 +55,21 @@ public sealed partial class Plugin : IDalamudPlugin
     private int requestedModel;
     private Capture? returnAfterModelRestore;
     private readonly HyperboreaStudio travel;
+    private HyperboreaStudio.UntestedBuild? untested;   // waits for the user to agree
     private readonly CameraDistance camera = new();
+    private readonly CameraFocus focus = new();
+    private readonly Framing framing = new();
     private CameraRange? shownCamera;
+    private FoVRange? shownFoV;
     private bool? shownFreecam;
-    private float requestedDistance = 30;
-    private float requestedOpacity = 0.01f;
+    private bool keepFraming;
     private bool applyFirstColor;
     private bool resumeExtendedRange;
+    private float? resumeDistance;
+    private float? resumeFoV;
+    private long freecamSeen;
     private bool setPitchOnEntry;
+    private readonly ScenePatience scenePatience = new();
     private bool positionOnEntry;
     private long positionDeadline;
     private float? shownOpacity;
@@ -64,9 +81,12 @@ public sealed partial class Plugin : IDalamudPlugin
     private bool? switchRequested;
     private int switchFrame = -1;
     private long switchDeadline;
+    private long drawnAt;
+    private long observeAt;
     private long travelDeadline;
     private bool open;
     private bool neutralToplights;
+    private long lampReportAt;
     private bool verified;
     private long verifyUntil;
     private long nextTick;
@@ -87,7 +107,8 @@ public sealed partial class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IClientState client,
         IPlayerState player, IObjectTable objects, ICondition condition, IDataManager data, IFramework framework, IPluginLog log, IGameConfig gameConfig, INamePlateGui plates,
-        ITextureProvider textures, ITextureReadbackProvider readback, ITargetManager targets)
+        ITextureProvider textures, ITextureReadbackProvider readback, ITargetManager targets,
+        IGameInteropProvider interop, ISigScanner scanner)
     {
         this.pi = pi;
         this.commands = commands;
@@ -100,8 +121,7 @@ public sealed partial class Plugin : IDalamudPlugin
         previewFreeze = new PreviewFreeze(pi);
         targetModel = new StudioTargetModel(pi, targets, objects, data);
         nameplate = new NameplateVisibility(plates, objects, player);
-        freecam = new StudioFreecam(pi, commands, CanControlCamera);
-        travel = new HyperboreaStudio(pi, objects, player, client, condition);
+        travel = new HyperboreaStudio(pi, objects, player, client, condition, () => config!.AcceptedHyperborea);
         this.condition = condition;
         this.data = data;
         this.framework = framework;
@@ -109,6 +129,13 @@ public sealed partial class Plugin : IDalamudPlugin
         this.gameConfig = gameConfig;
         shelf = new Shelf(pi);
         config = (StudioConfig?)pi.GetPluginConfig() ?? new();
+        freecam = new StudioFreecam(pi, commands, CanControlCamera, new GameFreecam(interop, scanner, log), () => config.UseCammy);
+        if (config.Version < 2)
+        {
+            (config.NeutralEnvironment, config.NeutralLamps, config.Version) = (true, true, 2);
+            try { Save(); }
+            catch (Exception e) { log.Warning(e, "Could not save the studio settings"); }
+        }
         entryPosition = new(config.SpawnX, config.SpawnY, config.SpawnZ);
         requestedPosition = entryPosition;
         if (config.Pending is { } recovery)
@@ -132,6 +159,15 @@ public sealed partial class Plugin : IDalamudPlugin
         recorderSceneUsage = pi.GetIpcSubscriber<bool>("VfxRecorder.IsUsingScene");
         studioTransition = pi.GetIpcProvider<bool>("RoundTableStudio.IsTransitioning");
         studioTransition.RegisterFunc(IsStudioTransitioning);
+        // Whether the studio's own free camera is on, and where. The recorder asks.
+        freeCameraPlace = pi.GetIpcProvider<(bool, Vector3)>("RoundTableStudio.FreeCamera");
+        freeCameraPlace.RegisterFunc(() => (freecam.Own.Active, freecam.Own.Place));
+        moveFreeCamera = pi.GetIpcProvider<Vector3, bool>("RoundTableStudio.MoveFreeCamera");
+        moveFreeCamera.RegisterFunc(to => !disposed && framework.IsInFrameworkUpdateThread && freecam.Own.MoveTo(to));
+        moveCharacterHeight = pi.GetIpcProvider<float, bool>("RoundTableStudio.SetCharacterHeight");
+        moveCharacterHeight.RegisterFunc(SetCharacterHeight);
+        moveCharacter = pi.GetIpcProvider<Vector3, bool>("RoundTableStudio.MoveCharacter");
+        moveCharacter.RegisterFunc(MoveCharacter);
         pi.UiBuilder.Draw += Draw;
         pi.UiBuilder.OpenMainUi += Show;
         framework.Update += Tick;
@@ -199,6 +235,10 @@ public sealed partial class Plugin : IDalamudPlugin
             throw new InvalidOperationException("请在 Hyperborea 中点 Revert 回到原旅馆，再进入 448 摄影棚。");
         if (client.IsGPosing || InDuty || ChangingArea || character == 0 || client.TerritoryType != inn || !IsInn(inn))
             throw new InvalidOperationException("请先返回实际旅馆，等载入完成后再进棚。");
+        // Before the set is imported or enabled: with another build there would be nothing but a mess to undo.
+        untested = null;
+        try { travel.RequireCompatible(); }
+        catch (HyperboreaStudio.UntestedBuild build) { untested = build; throw; }
         var installed = shelf.Find();
         if (installed == null)
         {
@@ -240,14 +280,14 @@ public sealed partial class Plugin : IDalamudPlugin
         applyFirstColor = true;
         exportNotice = "";
         exportDirectory = null;
-        resumeExtendedRange = false;
+        ForgetSavedShot();
         setPitchOnEntry = true;
         if (config.UseSpawn) requestedPosition = entryPosition;
         journey = Journey.Ready;
         showColors = false;
         cameraNotice = "";
         try { Save(); } catch { config.Pending = null; throw; }
-        try { shelf.Enable(collection, mod, neutralToplights); }
+        try { shelf.Enable(collection, mod, neutralToplights, config.NeutralEnvironment); }
         catch
         {
             config.Pending.Closing = true;
@@ -282,12 +322,18 @@ public sealed partial class Plugin : IDalamudPlugin
         Vector3? spawn = config.UseSpawn ? entryPosition : null;
         run.EntryRequestedAt = Environment.TickCount64;
         Save();
+        AnnounceSceneChange();
         try { travel.Enter(run.Inn, actor.Position, spawn); }
         catch (HyperboreaStudio.EnableRequired)
         {
             run.EntryRequestedAt = 0;
             Save();
             journey = Journey.AwaitEnable;
+            if (!travel.MaySwitch)
+            {
+                status = "请在 Hyperborea 面板里勾选 Enable Hyperborea，勾上后会自动进棚。退棚后要自己取消勾选。";
+                return;
+            }
             RequestSwitch(true);
             status = "正在启用 Hyperborea，随后自动进棚。";
             return;
@@ -313,6 +359,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (!OwnsStudioLayout(run) || InDuty || client.IsGPosing || ChangingArea) return;
         journey = Journey.ReturnHelp;
+        AnnounceSceneChange();
         travel.Return(run.Inn, LocalMapsEnabled ? run.HyperOrigin : null);
         journey = Journey.Returning;
         travelDeadline = Environment.TickCount64 + 30000;
@@ -334,15 +381,24 @@ public sealed partial class Plugin : IDalamudPlugin
 
     private bool Release(Capture run)
     {
-        if (localMap == null) RestoreShot();
-        RestoreLight(run);
-        if (!run.ShelfReleased)
+        // Each on its own: a failure leaves the session open, so that only the rest is retried.
+        var settings = new RestoreSteps();
+        if (localMap == null)
+        {
+            // The camera and the target belong to the scene that has been left: not worth holding the session.
+            try { RestoreShot(); }
+            catch (Exception e) { log.Warning(e, "Could not restore every camera setting"); }
+        }
+        settings.Try(() => RestoreLight(run));
+        settings.Try(() => RestoreEnvironmentSound(run));
+        if (!run.ShelfReleased) settings.Try(() =>
         {
             shelf.Release(run.Collection, run.Mod);
             run.ShelfReleased = true;
             run.Closing = true;
             Save();
-        }
+        });
+        settings.ThrowIfFailed();
         if (run.HyperOwner.HasValue && run.ProcessStart == ProcessStart && client.IsLoggedIn
             && (Character == run.Character || Character == 0))
         {
@@ -374,6 +430,8 @@ public sealed partial class Plugin : IDalamudPlugin
         try { Save(); }
         catch { config.Pending = run; throw; }
         travel.Forget();
+        Stage.ForgetLayoutLamps();   // that studio is gone; the next one starts with its own colors
+        scenePatience.Forget();
         verified = false;
         showColors = false;
         journey = Journey.Ready;
@@ -418,15 +476,17 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (InDuty || !OwnsStudioLayout(run)) return;
         if (LocalMapsEnabled && !CanRestoreStudioScene(run)) return;
-        if (run.OriginalLamps.Count > 0)
-            run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
-        if (run.MutedAmbient)
+        var scene = new RestoreSteps();
+        if (run.OriginalLamps.Count > 0) scene.Try(() =>
+            run.RestoreLegacyLamps(Stage.LegacyLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save));
+        scene.Try(Stage.RestoreLayoutLamps);
+        if (run.MutedAmbient) scene.Try(() =>
         {
             Stage.ToggleAmbient(true);
             run.MutedAmbient = false;
             Save();
-        }
-        if (run.Last.HasValue)
+        });
+        if (run.Last.HasValue) scene.Try(() =>
         {
             if (client.IsGPosing) throw new InvalidOperationException("请退出合影模式，恢复普通视角的天气。");
             var current = Stage.Target() ?? throw new InvalidOperationException("天气尚未就绪，稍后重试。");
@@ -434,7 +494,8 @@ public sealed partial class Plugin : IDalamudPlugin
             run.Restore(current, Stage.TryReplace);
             run.PriorFade = null;
             Save();
-        }
+        });
+        scene.ThrowIfFailed();
     }
 
     private bool OwnsStudioLayout(Capture run)
@@ -451,11 +512,13 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (!ReferenceEquals(run, config.Pending) || localMap != null) return;
         if (journey == Journey.Returning || journey == Journey.Entering) return;
-        RequireSceneAvailable();
+        if (RecorderBlocksLeaving) RequireSceneAvailable();
         StopExport("已结束本次透明导出。");
         if (targetModel.IsActive || targetModel.IsRedrawing)
         {
-            targetModel.Restore();
+            // Without Penumbra the model cannot be redrawn; it disappears with the scene anyway.
+            try { targetModel.Restore(); }
+            catch (Exception e) { log.Warning(e, "Could not restore the target model"); }
             if (targetModel.IsRedrawing)
             {
                 returnAfterModelRestore = run;
@@ -466,21 +529,31 @@ public sealed partial class Plugin : IDalamudPlugin
         returnAfterModelRestore = null;
         if (switchRequested == true) switchRequested = null;
         if (journey == Journey.RestoreHelp) journey = Journey.Ready;
-        RestoreShot();
         run.Closing = true;
-        Save();
-        RestoreLight(run);
-        RestoreInStudio(run);
+        var steps = new RestoreSteps();
+        bool settled = RestoreEverything(run, steps);
         if (run.ShouldRelease(Layout, Character) || LostStudioLayout(run, Layout))
-        {
-            if (Release(run)) status = "录制已结束，棚包已恢复到进棚前的设置。";
-        }
-        else if (Layout == Stage.Territory) ReturnToInn(run);
+            steps.Try(() => { if (Release(run)) status = "录制已结束，棚包已恢复到进棚前的设置。"; });
+        else if (Layout == Stage.Territory && scenePatience.MayLeave(settled, Environment.TickCount64))
+            steps.Try(() => ReturnToInn(run));
+        steps.ThrowIfFailed();
+    }
+
+    // The player's own settings come first. Returns whether the scene is back as it was.
+    private bool RestoreEverything(Capture run, RestoreSteps steps)
+    {
+        steps.Try(() => RestoreEnvironmentSound(run));
+        steps.Try(() => RestoreLight(run));
+        steps.Try(RestoreShot);
+        steps.Try(Save);
+        return steps.Try(() => RestoreInStudio(run));
     }
 
     private void Tick(IFramework _)
     {
         if (disposed || framework.IsFrameworkUnloading) return;
+        if (condition[ConditionFlag.Unconscious]) freecam.Own.Close();
+        if (freecam.Own.Active) Act(() => freecam.Fly(() => RecorderUsingScene, (float)framework.UpdateDelta.TotalSeconds));
         if (LocalMapsEnabled)
         {
             Act(ObserveLocalMap);
@@ -498,9 +571,19 @@ public sealed partial class Plugin : IDalamudPlugin
         }
         TickExport();
         if (export?.SceneReleased != false && exportOpacity.Active) exportOpacity.Observe(Character);
+        // The switch is an ImGui control: while the game's interface is hidden it waits for it to come back.
+        if (switchRequested.HasValue && Environment.TickCount64 - drawnAt > 500) switchDeadline = Environment.TickCount64 + 8000;
         if (switchRequested is bool switching && Environment.TickCount64 >= switchDeadline)
             SwitchFailed(switching, new InvalidOperationException("Hyperborea 开关操作超时。"));
-        if (opacity.Active || camera.HasChanges || nameplate.Hidden || freecam.Owned || targetModel.IsActive) Act(ObserveShot);
+        if (Environment.TickCount64 >= observeAt &&
+            (opacity.Active || camera.HasChanges || focus.HasChanges || nameplate.Hidden || freecam.Owned || targetModel.IsActive))
+        {
+            // Its own pause after a failure: it must not put off leaving the studio below.
+            var due = nextTick;
+            nextTick = 0;
+            Act(ObserveShot);
+            (observeAt, nextTick) = (nextTick, due);
+        }
         if ((config.Pending == null && import == null && localMap == null) || Environment.TickCount64 < nextTick) return;
         nextTick = Environment.TickCount64 + (showShooting && open ? 80 : 350);
         if (import.HasValue) { Act(WaitForImport); return; }
@@ -515,6 +598,8 @@ public sealed partial class Plugin : IDalamudPlugin
             shownLight = showShooting && gameConfig.TryGet(SystemConfigOption.CharaLight, out uint value) ? value : null;
             shownFreecam = showShooting ? freecam.Read() : null;
             shownCamera = showShooting && shownFreecam != true ? CameraDistance.Read() : null;
+            shownFoV = showShooting ? CameraFocus.Read() : null;
+            if (shownFreecam == true) freecamSeen = Environment.TickCount64;
             shownOpacity = showShooting ? opacity.Read(character) : null;
             shownPosition = showShooting ? objects.LocalPlayer?.Position : null;
             shownTarget = showShooting ? targetModel.CurrentTargetName : null;
@@ -540,8 +625,14 @@ public sealed partial class Plugin : IDalamudPlugin
             }
             if (run.Closing)
             {
-                RestoreInStudio(run);
-                if (journey == Journey.Ready) ReturnToInn(run);
+                // Also what End could not finish: every part is tried again on its own.
+                var steps = new RestoreSteps();
+                steps.Try(() => RestoreEnvironmentSound(run));
+                steps.Try(() => RestoreLight(run));
+                bool settled = steps.Try(() => RestoreInStudio(run));
+                if (journey == Journey.Ready && scenePatience.MayLeave(settled, Environment.TickCount64))
+                    steps.Try(() => ReturnToInn(run));
+                steps.ThrowIfFailed();
                 return;
             }
             if (!verified) { VerifyResources(run); return; }
@@ -561,6 +652,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 (!LocalMapsEnabled || !ChangingArea && !client.IsGPosing && travel.MatchesStudio(run.Inn, run.HyperOrigin)))
             {
                 shelf.Verify(run.Mod, run.SupportsMidGray);
+                log.Information("[中性白光] 棚内环境文件：{File}", shelf.ResolvedEnvironment());
                 run.SeenStudio = true;
                 if (LocalMapsEnabled) run.StudioLayout = (long)Stage.LoadedLayout().Address;
                 journey = Journey.Ready;
@@ -580,6 +672,15 @@ public sealed partial class Plugin : IDalamudPlugin
                 }
                 Stage.ToggleAmbient(false);
             }
+            if (showColors && config.NeutralLamps) NeutralizeLamps(run);
+            if (lampReportAt != 0 && Environment.TickCount64 >= lampReportAt)
+            {
+                lampReportAt = 0;
+                ReportLamps("开关 3 秒后");
+            }
+            if (showColors && config.MuteEnvironmentSound && !run.EnvironmentSoundChecked
+                && gameConfig.TryGet(SystemConfigOption.IsSndEnv, out uint environment))
+                run.MuteEnvironmentSound(environment, Save, value => gameConfig.Set(SystemConfigOption.IsSndEnv, value));
         });
     }
 
@@ -595,23 +696,73 @@ public sealed partial class Plugin : IDalamudPlugin
         ApplyCameraSettings();
         if (positionOnEntry && (shownPosition.HasValue || Environment.TickCount64 >= positionDeadline))
         {
-            positionOnEntry = false;
-            Act(() => travel.CompleteArrival(run.Inn, character));
+            // The place may not be ready yet: tried again until the deadline, and said only then.
+            try
+            {
+                travel.CompleteArrival(run.Inn, character);
+                positionOnEntry = false;
+            }
+            catch (Exception) when (Environment.TickCount64 < positionDeadline) { }
+            catch (Exception e)
+            {
+                positionOnEntry = false;
+                status = "没有站到指定的进棚坐标，请用「调整站位」。" + e.GetBaseException().Message;
+                log.Warning(e, "Could not take the place chosen for entering");
+            }
         }
     }
 
     private void ApplyCameraSettings()
     {
-        if (resumeExtendedRange && shownCamera.HasValue && shownFreecam != true)
+        // Cammy applies its own preset on the update after its free camera closes.
+        if (Environment.TickCount64 - freecamSeen < 500) return;
+        // Never move the camera during a capture; whatever is waiting is applied after it (step 9).
+        if ((ShotWaiting || setPitchOnEntry) && RecorderUsingScene) return;
+        if (shownCamera.HasValue && shownFreecam != true
+            && ShotWaiting)
         {
-            resumeExtendedRange = false;
-            Act(camera.Enable);
+            var (extended, distance, fov) = (resumeExtendedRange, resumeDistance, resumeFoV);
+            ForgetSavedShot();
+            Act(() =>
+            {
+                if (extended || distance > CameraDistance.Read()?.Maximum) camera.Enable();
+                if (distance is { } previous) camera.SetDistance(previous);
+                if (fov is { } angle) focus.Set(angle);
+            });
         }
         if (setPitchOnEntry && shownCamera.HasValue && shownFreecam != true)
         {
             setPitchOnEntry = false;
             Act(camera.EnablePitch);
         }
+    }
+
+    // Camera values kept while the free camera is open, to be applied after it closes.
+    private bool ShotWaiting => resumeExtendedRange || resumeDistance.HasValue || resumeFoV.HasValue;
+
+    // The free camera has just closed and the normal one is about to move. Limited in time: in a
+    // view that cannot take the values (first person), they wait without blocking a capture.
+    private bool ShotReturning => ShotWaiting && freecam.Read() != true && Environment.TickCount64 - freecamSeen < 3000;
+
+    private void ForgetSavedShot()
+    {
+        resumeExtendedRange = false;
+        resumeDistance = resumeFoV = null;
+    }
+
+    private void Magnify(float magnification)
+    {
+        var next = focus.FoVFor(magnification);
+        if (keepFraming && freecam.Read() != true && CameraFocus.Read() is { } live && CameraDistance.Read() is { } range)
+        {
+            var (distance, limited) = framing.DistanceFor(range.Current, live.Current, next,
+                range.Minimum, Math.Max(CameraDistance.ExtendedMaximum, range.Maximum));
+            if (distance > range.Maximum) camera.Enable();
+            camera.SetDistance(distance);
+            if (limited) cameraNotice = $"镜头已到可用的视距 {distance:0.#}，特效大小会有变化。";
+        }
+        if (magnification == 1) focus.Restore();
+        else focus.Set(next);
     }
 
     private bool CanShootInStudio(Capture run) => !InDuty && !client.IsGPosing && !ChangingArea && verified
@@ -661,6 +812,7 @@ public sealed partial class Plugin : IDalamudPlugin
         }
         if (export?.SceneReleased != false && !exportOpacity.Active) opacity.Observe(character);
         camera.Observe();
+        focus.Observe();
         freecam.Observe();
     }
 
@@ -681,16 +833,21 @@ public sealed partial class Plugin : IDalamudPlugin
                 return;
             }
         }
-        if (targetModel.IsActive) targetModel.Restore();
-        nameplate.Restore();
+        var steps = new RestoreSteps();
+        if (targetModel.IsActive) steps.Try(targetModel.Restore);
+        steps.Try(() => nameplate.Restore());
         // Cammy may still hold the world camera while the player is loading or in GPose.
         // Wait for the same character's normal view before releasing an owned camera.
         if (!freecam.Owned || (localMap?.Run ?? config.Pending) is not { } run || !client.IsLoggedIn || InDuty
             || Character != 0 && Character != run.Character
             || !client.IsGPosing && !ChangingArea && Layout != 0 && Character != 0)
-            freecam.Restore();
-        opacity.Restore(Character);
-        camera.Restore();
+            steps.Try(() => freecam.Restore());
+        steps.Try(() => opacity.Restore(Character));
+        steps.Try(camera.Restore);
+        steps.Try(focus.Restore);
+        steps.Try(focus.RestoreView);
+        framing.Forget();
+        steps.ThrowIfFailed();
     }
 
     private bool CanRestoreStudioScene(Capture run) => !ChangingArea && !InDuty
@@ -700,7 +857,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         RequireStudio(run);
         if (!run.SupportsColor(color))
-            throw new InvalidOperationException("当前棚包不支持该颜色。中灰棚需要 v0.18 稳定棚包或 v0.19 渐变棚包。");
+            throw new InvalidOperationException("当前棚包不支持该颜色。中灰棚需要 v0.18 或更新的六色棚包。");
         if (!temporary && export is { SceneReleased: false })
             throw new InvalidOperationException("透明导出正在换棚，请先取消拍摄。");
         applyFirstColor = false;
@@ -744,6 +901,29 @@ public sealed partial class Plugin : IDalamudPlugin
         if (!gameConfig.TryGet(SystemConfigOption.CharaLight, out uint current))
             throw new InvalidOperationException("正在等待恢复角色照明。");
         run.RestoreLight(current, ApplyLight);
+        if (ReferenceEquals(run, config.Pending)) Save();
+    }
+
+    private void NeutralizeLamps(Capture run)
+    {
+        run.NeutralizeLamps(Stage.NeutralLamps, Stage.ReadLegacyLamp, Stage.RestoreLegacyLamp, Save);
+        foreach (var id in Stage.NeutralLamps) Stage.NeutralizeLayoutLamp(id);
+    }
+
+    // Diagnostic lines for the game test of the neutral light.
+    private void ReportLamps(string moment)
+    {
+        var position = objects.LocalPlayer?.Position.ToString() ?? "未知";
+        log.Information("[中性白光] {Moment}，角色位置 {Position}", moment, position);
+        foreach (var id in Stage.NeutralLamps) log.Information("[中性白光]   {Lamp}", Stage.DescribeLamp(id));
+    }
+
+    private void RestoreEnvironmentSound(Capture run)
+    {
+        if (!run.PriorEnvironmentSound.HasValue) return;
+        if (!gameConfig.TryGet(SystemConfigOption.IsSndEnv, out uint current))
+            throw new InvalidOperationException("正在等待恢复游戏环境音。");
+        run.RestoreEnvironmentSound(current, value => gameConfig.Set(SystemConfigOption.IsSndEnv, value));
         if (ReferenceEquals(run, config.Pending)) Save();
     }
 
@@ -793,6 +973,14 @@ public sealed partial class Plugin : IDalamudPlugin
             ImGui.InputFloat3("出生点 X / Y / Z", ref entryPosition);
             if (ImGui.IsItemDeactivatedAfterEdit()) FromPanel(SavePosition);
         }
+        var mute = config.MuteEnvironmentSound;
+        if (ImGui.Checkbox("棚内静音游戏环境音", ref mute)) { config.MuteEnvironmentSound = mute; Save(); }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("进棚时勾上游戏声音设置里的“环境音”静音，退棚恢复原设置。特效音效不受影响。\n进棚前已经静音的，退棚后保持静音。");
+        var environment = config.NeutralEnvironment;
+        if (ImGui.Checkbox("中性环境光与反射", ref environment)) { config.NeutralEnvironment = environment; Save(); }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("把原副本烘焙的环境光和反射（偏绿）换成同样亮度的灰色，去掉人物下方和反光里的绿色。\n需要 v0.22 或更新的棚包，进棚时生效。\n会影响受环境光照亮的特效颜色，同一批素材请保持同一设置。");
         ImGui.Checkbox(Shelf.NeutralToplights, ref neutralToplights);
         var singlePassSky = shelf.UseSinglePassSky;
         if (ImGui.Checkbox("试用天幕渐变修正", ref singlePassSky)) FromPanel(() =>
@@ -815,146 +1003,24 @@ public sealed partial class Plugin : IDalamudPlugin
         Save();
     }
 
-    private void DrawShot(Capture run)
-    {
-        if (!ImGui.TreeNode("拍摄设置")) return;
-        if (shownCamera is { } range)
-        {
-            ImGui.TextUnformatted($"镜头距离 {range.Current:0.0}　滚轮上限 {range.Maximum:0.0}");
-            ImGui.SetNextItemWidth(110);
-            if (ImGui.InputFloat("指定距离", ref requestedDistance, 1, 5, "%.1f")) cameraNotice = "";
-            if (ImGui.Button("扩展至 100")) FromCameraPanel(run, camera.Enable);
-            ImGui.SameLine();
-            if (ImGui.Button("应用距离")) FromCameraPanel(run, () => camera.SetDistance(requestedDistance));
-            ImGui.SameLine();
-            if (ImGui.Button("还原视距")) FromCameraPanel(run, () => { resumeExtendedRange = false; camera.RestoreDistance(); });
-            if (cameraNotice.Length != 0) ImGui.TextWrapped(cameraNotice);
-        }
-        ImGui.BeginDisabled(!shownFreecam.HasValue);
-        var enableFreecam = shownFreecam != true;
-        if (ImGui.Button(enableFreecam ? "开启 Freecam" : "关闭 Freecam"))
-            FromPanel(() =>
-            {
-                RequireShooting(run);
-                if (enableFreecam && freecam.Read() == false)
-                {
-                    // Cammy installs a separate preset. Return the world camera to
-                    // its baseline before it saves that preset's initial values.
-                    resumeExtendedRange |= camera.Enabled;
-                    camera.Restore();
-                }
-                setPitchOnEntry = true;
-                freecam.Set(enableFreecam);
-                cameraNotice = "";
-                nextTick = 0;
-            });
-        ImGui.EndDisabled();
-        if (!shownFreecam.HasValue) { ImGui.SameLine(); ImGui.TextDisabled("需要启用 Cammy 2.1.1.2"); }
-        if (shownOpacity.HasValue)
-        {
-            ImGui.TextUnformatted($"当前角色透明度 {shownOpacity:0.00}");
-            ImGui.SetNextItemWidth(110);
-            ImGui.InputFloat("指定透明度", ref requestedOpacity, 0.01f, 0.1f, "%.2f");
-            if (ImGui.Button("设为 0.01")) FromPanel(() => { RequireShooting(run); opacity.Apply(Character); });
-            ImGui.SameLine();
-            if (ImGui.Button("应用透明度")) FromPanel(() => { RequireShooting(run); opacity.Apply(Character, requestedOpacity); });
-            ImGui.SameLine();
-            if (ImGui.Button("还原透明度")) FromPanel(() => { RequireShooting(run); opacity.Restore(Character); });
-        }
-        var hidePlate = nameplate.Hidden;
-        if (ImGui.Checkbox("隐藏本人头顶名牌", ref hidePlate))
-            FromPanel(() =>
-            {
-                RequireShooting(run);
-                if (hidePlate) nameplate.Hide(Character, localMap != null ? () => CanShootInLocalMap(run) : null);
-                else nameplate.Restore();
-            });
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("一起隐藏自己的角色名、称号和职业图标。");
-        if (ImGui.TreeNode("替换目标模型"))
-        {
-            ImGui.TextUnformatted("当前目标　" + (shownTarget ?? "请在游戏中选中角色，可选本人"));
-            bossModels ??= BossModelCatalog.Read(data);
-            if (bossModels.Count != 0 && ImGui.BeginCombo("怪物 / Boss", bossModels.FirstOrDefault(m => m.ModelId == requestedModel).Name ?? "选择模型"))
-            {
-                foreach (var boss in bossModels)
-                    if (ImGui.Selectable($"{boss.Name}###{boss.ModelId}", boss.ModelId == requestedModel)) requestedModel = boss.ModelId;
-                ImGui.EndCombo();
-            }
-            ImGui.SetNextItemWidth(130);
-            ImGui.InputInt("模型编号", ref requestedModel);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("也可直接输入 ModelChara 表中的行号。");
-            ImGui.BeginDisabled(shownTarget == null || requestedModel <= 0 || targetModel.IsRedrawing);
-            if (ImGui.Button("替换当前目标"))
-            {
-                int id = requestedModel;
-                FromPanel(() =>
-                {
-                    RequireShooting(run);
-                    targetModel.Apply(id, localMap != null);
-                    nextTick = 0;
-                });
-            }
-            ImGui.EndDisabled();
-            if (targetModel.IsActive)
-            {
-                ImGui.SameLine();
-                if (ImGui.Button("还原目标模型"))
-                    FromPanel(() => { RequireShooting(run); targetModel.Restore(); nextTick = 0; });
-                ImGui.TextUnformatted("已替换　" + targetModel.OriginalTargetName);
-            }
-            ImGui.TreePop();
-        }
-        if (shownPosition is { } position)
-        {
-            ImGui.TextUnformatted($"当前位置　{position.X:0.00}，{position.Y:0.00}，{position.Z:0.00}");
-            ImGui.InputFloat3("目标 X / Y / Z", ref requestedPosition);
-            if (ImGui.Button("调整站位")) FromPanel(() =>
-            {
-                RequireShooting(run);
-                positionOnEntry = false;
-                if (localMap is { } capture)
-                    travel.MoveWithinLocalMap(capture.Host, capture.Territory, capture.Layout, requestedPosition);
-                else travel.MoveWithinStudio(run.Inn, run.Character, requestedPosition);
-                status = "已应用站位。";
-            });
-            if (localMap == null)
-            {
-                ImGui.SameLine();
-                if (ImGui.Button("记住当前站位")) FromPanel(() =>
-                {
-                    RequireStudio(run);
-                    if (objects.LocalPlayer is not { } actor) return;
-                    entryPosition = requestedPosition = actor.Position;
-                    config.UseSpawn = true;
-                    SavePosition();
-                    status = "下次进棚将回到这个站位。";
-                });
-            }
-        }
-        if (shownLight.HasValue && ImGui.TreeNode("游戏角色照明"))
-        {
-            ImGui.TextUnformatted($"当前值  {shownLight}/100");
-            if (ImGui.Button("设为 60")) FromPanel(() => SetLight(run, 60));
-            ImGui.SameLine();
-            if (ImGui.Button("设为 100")) FromPanel(() => SetLight(run, 100));
-            ImGui.SameLine();
-            if (ImGui.Button("还原照明")) FromPanel(() => SetLight(run, null));
-            ImGui.TreePop();
-        }
-        ImGui.TreePop();
-    }
-
     private void Draw()
     {
         if (LocalMapsEnabled) localMapViewport = ImGui.GetMainViewport().ID;
+        drawnAt = Environment.TickCount64;
         DrawSwitch();
         if (!open) return;
+        PanelLook.Push();
+        try { DrawWindow(); }
+        finally { PanelLook.Pop(); }
+    }
+
+    private void DrawWindow()
+    {
         ImGui.SetNextWindowSize(new System.Numerics.Vector2(475, 0), ImGuiCond.FirstUseEver);
         if (ImGui.Begin("Green Screen / 绿幕###RoundTableStudio", ref open, ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.PushTextWrapPos(450);
-            DrawVfxEditorShortcut();
-            DrawRecorderShortcut();
+            if (recorderFault is { } fault) ImGui.TextWrapped(fault);
             if (status.Length != 0)
             {
                 ImGui.TextWrapped(status);
@@ -973,7 +1039,17 @@ public sealed partial class Plugin : IDalamudPlugin
                 else
                 {
                     ImGui.BeginDisabled(RecorderUsingScene);
-                    if (ImGui.Button("进入摄影棚")) FromPanel(Begin);
+                    if (PanelLook.Primary("进入摄影棚", new Vector2(150, 34))) FromPanel(Begin);
+                    if (untested is { } build)
+                    {
+                        ImGui.SameLine();
+                        if (ImGui.Button("确认用这个版本进棚", new Vector2(0, 34))) FromPanel(() =>
+                        {
+                            config.AcceptedHyperborea = build.Module;
+                            Save();
+                            Begin();
+                        });
+                    }
                     ImGui.EndDisabled();
                     DrawEntrySettings();
                 }
@@ -983,38 +1059,40 @@ public sealed partial class Plugin : IDalamudPlugin
                 var ready = showColors && !run.Closing && run.SeenStudio && returnAfterModelRestore == null;
                 var recorderUsingScene = RecorderUsingScene;
                 ImGui.BeginDisabled(!ready || recorderUsingScene || export is { SceneReleased: false });
-                foreach (var (label, id) in Stage.Colors)
-                {
-                    if (!run.SupportsColor(id)) continue;
-                    if (id != Stage.Colors[0].Id) ImGui.SameLine();
-                    if (ImGui.RadioButton(label, selectedColor == id)) FromPanel(() => Color(run, id));
-                }
+                DrawColors(run);
                 ImGui.EndDisabled();
                 if (ready)
                 {
-                    ImGui.BeginDisabled(recorderUsingScene);
-                    DrawExport(run);
-                    ImGui.EndDisabled();
+                    if (shelf.EnvironmentNotice is { } environmentNotice) ImGui.TextWrapped(environmentNotice);
+                    if (config.ShowLegacyCapture || export != null)
+                    {
+                        // A running export keeps its cancel button.
+                        ImGui.BeginDisabled(recorderUsingScene && export == null);
+                        DrawExport(run);
+                        ImGui.EndDisabled();
+                    }
                     ImGui.BeginDisabled(recorderUsingScene || export is { SceneReleased: false });
                     DrawShot(run);
                     ImGui.EndDisabled();
                 }
-                if (journey is Journey.EntryHelp or Journey.ReturnHelp or Journey.RestoreHelp)
+                if (journey is Journey.EntryHelp or Journey.ReturnHelp or Journey.RestoreHelp || journey == Journey.AwaitEnable && switchRequested == null)
                 {
                     if (journey == Journey.EntryHelp && !run.Closing)
                     {
                         ImGui.BeginDisabled(recorderUsingScene);
-                        if (ImGui.Button("继续进棚")) FromPanel(() => RetryEntry(run));
+                        if (PanelLook.Primary("继续进棚")) FromPanel(() => RetryEntry(run));
                         ImGui.EndDisabled();
                         ImGui.SameLine();
                     }
                     if (ImGui.Button("打开 Hyperborea")) FromPanel(Hyper);
                     ImGui.SameLine();
                 }
-                ImGui.BeginDisabled(recorderUsingScene || journey is Journey.Entering or Journey.Returning || switchRequested == false);
+                ImGui.BeginDisabled(RecorderBlocksLeaving || journey is Journey.Entering or Journey.Returning || switchRequested == false);
                 if (ImGui.Button(journey == Journey.RestoreHelp ? "重试还原" : run.Closing ? "重试退棚" : run.SeenStudio ? "退棚" : "取消进棚")) FromPanel(() => End(run));
                 ImGui.EndDisabled();
+                if (RecorderLoaded) ImGui.SameLine();
             }
+            DrawRecorderShortcut();
             ImGui.PopTextWrapPos();
         }
         ImGui.End();
@@ -1024,12 +1102,20 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         if (disposed) return;
         disposed = true;
-        if (localMapFrame is { } pendingFrame) CancelLocalMapFrame(pendingFrame);
-        studioTransition.UnregisterFunc();
-        framework.Update -= Tick;
-        pi.UiBuilder.Draw -= Draw;
-        pi.UiBuilder.OpenMainUi -= Show;
-        commands.RemoveHandler("/rtstudio");
+        // Each on its own: whatever fails here, the settings and the hooks below still have to go.
+        var detach = new RestoreSteps();
+        if (localMapFrame is { } pendingFrame) detach.Try(() => CancelLocalMapFrame(pendingFrame));
+        detach.Try(studioTransition.UnregisterFunc);
+        detach.Try(freeCameraPlace.UnregisterFunc);
+        detach.Try(moveFreeCamera.UnregisterFunc);
+        detach.Try(moveCharacterHeight.UnregisterFunc);
+        detach.Try(moveCharacter.UnregisterFunc);
+        detach.Try(() => framework.Update -= Tick);
+        detach.Try(() => pi.UiBuilder.Draw -= Draw);
+        detach.Try(() => pi.UiBuilder.OpenMainUi -= Show);
+        detach.Try(() => commands.RemoveHandler("/rtstudio"));
+        try { detach.ThrowIfFailed(); }
+        catch (InvalidOperationException e) { log.Warning(e, "Could not unregister everything"); }
         if (config.Pending is { } closing)
         {
             closing.Closing = true;
@@ -1046,6 +1132,7 @@ public sealed partial class Plugin : IDalamudPlugin
             nameplate.Restore(false);
             targetModel.Detach();
             freecam.Forget();
+            freecam.Dispose();
             return;
         }
         try
@@ -1054,18 +1141,36 @@ public sealed partial class Plugin : IDalamudPlugin
             else framework.RunOnFrameworkThread(CleanupOnUnload).GetAwaiter().GetResult();
         }
         catch (Exception e) { log.Warning(e, "Studio cleanup pending on next load"); }
-        finally { nameplate.Restore(false); targetModel.Detach(); }
+        finally
+        {
+            var last = new RestoreSteps();
+            last.Try(() => nameplate.Restore(false));
+            last.Try(targetModel.Detach);
+            last.Try(freecam.Dispose);
+            try { last.ThrowIfFailed(); }
+            catch (InvalidOperationException e) { log.Warning(e, "Could not take everything down"); }
+        }
     }
 
     private void CleanupOnUnload()
     {
         if (framework.IsFrameworkUnloading || !framework.IsInFrameworkUpdateThread) return;
-        StopExport("已结束本次透明导出。");
-        if (localMap is { } capture) CloseLocalMap(capture, SameLocalMap(capture));
-        targetModel.Dispose();
-        RestoreShot();
-        if (config.Pending is not { } run) return;
-        RestoreLight(run);
+        var steps = new RestoreSteps();
+        steps.Try(() => StopExport("已结束本次透明导出。"));
+        if (localMap is { } capture) steps.Try(() => CloseLocalMap(capture, SameLocalMap(capture)));
+        steps.Try(targetModel.Dispose);
+        steps.Try(RestoreShot);
+        if (config.Pending is { } run)
+        {
+            steps.Try(() => RestoreEnvironmentSound(run));
+            steps.Try(() => RestoreLight(run));
+            steps.Try(() => LeaveOnUnload(run, steps));
+        }
+        steps.ThrowIfFailed();
+    }
+
+    private void LeaveOnUnload(Capture run, RestoreSteps steps)
+    {
         try
         {
             if (run.AwaitingArrival(Layout, Environment.TickCount64) || journey == Journey.Returning && Layout == 0)
@@ -1073,13 +1178,16 @@ public sealed partial class Plugin : IDalamudPlugin
                 shelf.Release(run.Collection, run.Mod);
                 return;
             }
-            RestoreInStudio(run);
+            steps.Try(() => RestoreInStudio(run));
             if (OwnsStudioLayout(run) && !InDuty)
             {
                 if (client.IsGPosing || ChangingArea)
                     throw new InvalidOperationException("等待返回原旅馆。");
                 if (journey != Journey.Returning && (!LocalMapsEnabled || travel.MatchesStudio(run.Inn, run.HyperOrigin)))
-                    travel.Return(run.Inn, LocalMapsEnabled ? run.HyperOrigin : null);
+                    {
+                        AnnounceSceneChange();
+                        travel.Return(run.Inn, LocalMapsEnabled ? run.HyperOrigin : null);
+                    }
                 // There will be no further framework ticks after unload. The saved
                 // journal lets the next load verify the actual return destination.
                 shelf.Release(run.Collection, run.Mod);

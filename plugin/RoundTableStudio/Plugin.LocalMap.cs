@@ -87,7 +87,8 @@ public sealed partial class Plugin
         localMap = new(new Capture { Character = Character, SeenStudio = true, ShelfReleased = true },
             host, territory, address);
         requestedPosition = objects.LocalPlayer?.Position ?? default;
-        resumeExtendedRange = setPitchOnEntry = false;
+        ForgetSavedShot();
+        setPitchOnEntry = false;
         cameraNotice = "";
         localMapFrameNotice = "";
         nextTick = 0;
@@ -121,7 +122,7 @@ public sealed partial class Plugin
     {
         nameplate.Restore(false);
         targetModel.ReleaseLayout();
-        if (releasedShotOwner == 0 && (opacity.Active || camera.HasChanges || freecam.Owned || targetModel.HasReleasedPlayerModel))
+        if (releasedShotOwner == 0 && (opacity.Active || camera.HasChanges || focus.HasChanges || freecam.Owned || targetModel.HasReleasedPlayerModel))
             releasedShotOwner = owner;
         RestoreReleasedShot();
     }
@@ -133,6 +134,7 @@ public sealed partial class Plugin
         {
             opacity.Forget();
             camera.Forget();
+            focus.Forget();
             freecam.Forget();
             targetModel.ForgetChange();
             releasedShotOwner = 0;
@@ -144,6 +146,7 @@ public sealed partial class Plugin
         // components recheck the original instance and our applied state before undoing it.
         opacity.Restore(Character);
         camera.Restore();
+        focus.Restore();
         freecam.Restore(releaseOwned: true);
         targetModel.RestoreReleasedPlayerModel();
         releasedShotOwner = opacity.Active ? Character : 0;

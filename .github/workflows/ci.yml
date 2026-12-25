@@ -75,6 +75,9 @@ jobs:
       - name: 角色技能单帧（SkillChecks）
         shell: pwsh
         run: dotnet run --project plugin/skill-checks/SkillChecks.csproj -c Release "-p:DalamudLibPath=$env:DALAMUD_LIB_PATH"
+      - name: 棚包生成程序（StageSetup）
+        shell: pwsh
+        run: python -m unittest tools/stage-setup/test_stage_setup.py
       - name: 透明导出（Test-AlphaExport）
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/checks/Test-AlphaExport.ps1

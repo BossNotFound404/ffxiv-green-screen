@@ -1,0 +1,32 @@
+绿幕 0.10.0 棚包生成程序 使用说明
+
+摄影棚的布景（棚包）里有游戏自己的贴图和声音，不能直接放在网上给人下载。
+这个程序用你自己的游戏文件，在你的电脑上生成一份，不用装 Python。
+它只读取游戏文件，不会改动游戏，也不联网。
+
+
+怎么用
+------
+1. 先把这个压缩包完整解压，不要在压缩包里直接打开。
+2. 双击 GreenScreenStageSetup.exe。
+   · 它会自己找到游戏。电脑上有国服和国际服两个客户端时，输入编号选一个，
+     用哪个生成的都一样。
+   · 找不到时，把游戏文件夹（里面有 game 的那个）拖进窗口，按回车。
+3. 几秒后，程序旁边会出现 RoundTable_StableStage_v0.22.pmp。
+4. 把这个 .pmp 放到绿幕插件的 RoundTableStudio.dll 旁边。
+5. 进旅馆房间，输入 /rtstudio，点「进入摄影棚」。第一次会自动导入 Penumbra，
+   导入以后就不用再放了。
+
+已经在 Penumbra 里装过 Round Table Studio - Stable Stage v0.22 的，不用再做。
+
+
+可能遇到的
+----------
+· Windows 提示「已保护你的电脑」：这个程序没有购买数字签名，所以会提示。
+  请只用从本项目 Releases 页面下载的，可以先用 SHA256SUMS.txt 核对校验值。
+· 提示「没有生成」：多半是游戏更新后，布景用到的文件变了，要等绿幕出新版。
+· 生成的 .pmp 里有游戏素材，只给自己用，不要公开上传。
+
+
+绿幕插件和完整说明：https://github.com/BossNotFound404/ffxiv-green-screen
+许可证见 LICENSE；程序里带的 Python 和 PyInstaller 的许可证在 _internal\licenses。

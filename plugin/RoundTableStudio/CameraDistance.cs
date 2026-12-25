@@ -8,7 +8,7 @@ internal readonly record struct CameraRange(float Current, float Minimum, float 
 internal sealed unsafe class CameraDistance
 {
     internal const float ExtendedMaximum = 100f;
-    private const float PitchLimit = 1.569f;
+    internal const float PitchLimit = 1.569f;
 
     // Only compare this identity to the live world camera. Never follow a saved pointer.
     private nint owner;
@@ -21,6 +21,7 @@ internal sealed unsafe class CameraDistance
 
     internal bool Enabled { get; private set; }
     internal bool PitchEnabled { get; private set; }
+    internal bool HasDistance => originalDistance.HasValue;
     internal bool HasChanges => Enabled || originalDistance.HasValue || PitchEnabled
         || originalPitchMinimum.HasValue || originalPitchMaximum.HasValue;
 
@@ -89,6 +90,7 @@ internal sealed unsafe class CameraDistance
     {
         if (!Enabled && !originalDistance.HasValue) return;
         var camera = WorldCamera(activeOnly: false);
+        if (camera == null) return;   // loading: tried again when the camera is back
         Reconcile(camera);
         if (!Enabled && !originalDistance.HasValue) return;
         bool restoredLimit = originalMaximum is float maximum && maximum > camera->MinDistance;
@@ -109,6 +111,7 @@ internal sealed unsafe class CameraDistance
     {
         if (!PitchEnabled && !originalPitchMinimum.HasValue && !originalPitchMaximum.HasValue) return;
         var camera = WorldCamera(activeOnly: false);
+        if (camera == null) return;
         Reconcile(camera);
         if (originalPitchMinimum.HasValue || originalPitchMaximum.HasValue)
         {
@@ -136,7 +139,7 @@ internal sealed unsafe class CameraDistance
 
     private void Reconcile(Camera* camera)
     {
-        if (!HasChanges) return;
+        if (!HasChanges || camera == null) return;
         if (!HasRange(camera) || owner != (nint)camera)
         {
             Forget();
