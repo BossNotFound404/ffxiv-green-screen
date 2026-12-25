@@ -143,6 +143,10 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
         return true;
     }
 
+    // Moves level until the target is in the middle of the picture.
+    internal bool Center(Vector3 target) =>
+        Active && FreeFlight.Centered(place, camera->DirH, camera->DirV, target) is { } to && MoveTo(to);
+
     internal void SetLocked(bool value)
     {
         if (!Active || locked == value) return;

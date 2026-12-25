@@ -129,6 +129,14 @@ public sealed partial class Plugin
         {
             var free = freecam.Own;
             ImGui.TextWrapped($"移动键飞行，跳跃键上升，Shift 加速，滚轮调速度（{free.Speed:0.0#} 倍）");
+            if (ImGui.Button("角色居中")) FromPanel(() =>
+            {
+                RequireShooting(run);
+                cameraNotice = objects.LocalPlayer is { } actor && free.Center(actor.Position) ? ""
+                    : "没有移动：镜头要高过角色并朝下看。可以先点「垂直俯视」。";
+            });
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("平移镜头，让角色脚下正好在画面正中央，高度和朝向不变。\n特效放在「脚下」时，画面中心就是特效的中心。");
+            ImGui.SameLine();
             var stay = free.Locked;
             if (ImGui.Checkbox("锁定镜头，让角色走动", ref stay)) FromPanel(() => free.SetLocked(stay));
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("镜头停在原地，按键重新控制角色。也可以按「由近到远选中敌人」键（默认 Tab）切换。");

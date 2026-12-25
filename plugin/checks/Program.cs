@@ -273,6 +273,19 @@ Check(At(Fly(0, -1, 0, 0, 1), 0, 1, 0), "up is the world's");
 Check(Near(Fly(0, 0, 1, 1, 0).Length(), 1), "two keys together are not faster");
 Check(Near(Fly(0, 0, 1, 0, 0, 2).Length(), 2) && Near(Fly(0, 0, 1, 0, 0, 1, true).Length(), 10) && Near(Fly(0, 0, 1, 0, 0, seconds: 5).Length(), 2), "speed, fast key and a stutter");
 Check(FreeFlight.Step(new(1, 2, 3), float.NaN, 0, 1, 0, 0, 1, false, 0.05f) == new System.Numerics.Vector3(1, 2, 3), "a non-number does not move the camera");
+foreach (var (h, v) in new[] { (0f, -MathF.PI / 2), (0.7f, -1.559f), (2f, -0.8f), (-2.5f, -0.3f), (1f, 0.5f) })
+{
+    System.Numerics.Vector3 from = new(12, v < 0 ? 60 : -60, -7), feet = new(100.5f, 0.25f, 99);
+    var to = FreeFlight.Centered(from, h, v, feet)!.Value;
+    // Flying ahead from there has to come past the target.
+    var ahead = Fly(h, v, 1, 0, 0);
+    var passed = to + ahead * System.Numerics.Vector3.Dot(feet - to, ahead);
+    Check(to.Y == from.Y && System.Numerics.Vector3.Distance(passed, feet) < 0.01f, $"the target is in the middle at {h}, {v}");
+}
+Check(At(FreeFlight.Centered(new(5, 60, 5), 1, -MathF.PI / 2, new(1, 0, 2))!.Value, 1, 60, 2), "straight down the camera is right above");
+Check(FreeFlight.Centered(new(0, 60, 0), 0, -0.1f, default) == null && FreeFlight.Centered(new(0, 60, 0), 0, 0, default) == null
+    && FreeFlight.Centered(new(0, 60, 0), 0, 0.8f, default) == null && FreeFlight.Centered(default, 0, -1, default) == null
+    && FreeFlight.Centered(new(0, 60, 0), float.NaN, -1, default) == null && FreeFlight.Centered(new(0, 60, 0), 0, float.NaN, default) == null, "too level, or looking away: it stays");
 Check(Near(FreeFlight.Faster(1, 1), 1.2f) && FreeFlight.Faster(1, 10) < 10 && FreeFlight.Faster(9, 5) == 10 && FreeFlight.Faster(0.06f, -5) == 0.05f, "the wheel changes the speed within limits");
 Check(new[] { 321, 322, 323, 324, 325, 326, 327, 348, 349, 350, 366, 448, 449 }.All(id => FreeFlightKeys.Takes(id, false))
     && !new[] { 0, 1, 2, 5, 36, 37, 320, 328, 347, 351, 365, 367, 447, 450 }.Any(id => FreeFlightKeys.Takes(id, false)), "only the walking keys are taken");

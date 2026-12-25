@@ -7,6 +7,7 @@ internal static class FreeFlight
 {
     internal const float MetresPerSecond = 20, FastFactor = 10;
     internal const float SlowestSpeed = 0.05f, FastestSpeed = 10;
+    private const float LeastTilt = 0.17f;      // 10 degrees: flatter than this it would end up far away
     private const float LongestFrame = 0.1f;   // a stutter must not throw the camera away
 
     // Ahead is where the camera looks, right is level, up is the world's.
@@ -19,6 +20,18 @@ internal static class FreeFlight
         if (wish.LengthSquared() > 1) wish = Vector3.Normalize(wish);
         var next = place + wish * (MetresPerSecond * speed * (fast ? FastFactor : 1) * Math.Clamp(seconds, 0, LongestFrame));
         return float.IsFinite(next.X) && float.IsFinite(next.Y) && float.IsFinite(next.Z) ? next : place;
+    }
+
+    // Where the camera has to be, as high as it is and looking the same way, to have the target in the
+    // middle of the picture. Null when it looks too level or away from the target's height.
+    internal static Vector3? Centered(Vector3 place, float horizontal, float vertical, Vector3 target)
+    {
+        var (sinH, cosH) = MathF.SinCos(horizontal);
+        var (sinV, cosV) = MathF.SinCos(vertical);
+        var away = (target.Y - place.Y) / sinV;
+        if (!(MathF.Abs(sinV) >= LeastTilt) || !(away > 0)) return null;
+        var next = new Vector3(target.X + sinH * cosV * away, place.Y, target.Z + cosH * cosV * away);
+        return float.IsFinite(next.X) && float.IsFinite(next.Z) ? next : null;
     }
 
     internal static float Faster(float speed, int notches) =>
