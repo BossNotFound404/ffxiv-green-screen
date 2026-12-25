@@ -32,6 +32,6 @@ Windows x64 · 卫月（Dalamud）API 15
 
 ## 配合特效录制器
 
-安装[特效录制器](https://github.com/BossNotFound404/ffxiv-vfx-recorder)后，输入 `/vfxrec`，或者点绿幕面板的「打开特效录制」。录制器 0.8 要配绿幕 0.10.0：批量录制时调镜头和角色高度，要靠绿幕提供的功能。
+安装[特效录制器](https://github.com/BossNotFound404/ffxiv-vfx-recorder)后，输入 `/vfxrec`，或者点绿幕面板的「打开特效录制」。录制器 0.8 和 0.9 都要配绿幕 0.10.0：批量录制时调镜头和角色高度，要靠绿幕提供的功能。
 
 本项目自有代码按 AGPL-3.0-or-later 提供，包内附有 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。
