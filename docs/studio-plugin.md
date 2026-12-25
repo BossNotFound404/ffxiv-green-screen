@@ -1,4 +1,4 @@
-# Green Screen / 绿幕 v0.9.1 使用说明
+# Green Screen / 绿幕 0.10.0 使用说明
 
 本版适配 Windows x64 与卫月 API 15。纯色棚用 Penumbra 1.7.2.1、Hyperborea 1.0.1.2 或 1.0.1.3 和本机生成的布景。Stable Stage v0.22 提供六种底色；原有 v0.16 提供五种。在旅馆进入摄影棚后，可用自己的录屏工具录制。
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | Penumbra 1.7.2.1 | 必需。首次使用时完成模组目录设置，开启模组并保留可用的默认集合。 | [Penumbra 插件仓库](https://raw.githubusercontent.com/xivdev/Penumbra/master/repo.json) · [对应发布页](https://github.com/xivdev/Penumbra/releases/tag/1.7.2.1) |
 | Hyperborea 1.0.1.2 / 1.0.1.3 | 一键进退棚必需。安装正式版并让卫月加载它，面板里的 Enable 由绿幕按需打开。 | [Hyperborea 插件仓库](https://puni.sh/api/repository/kawaii) · [作者的安装步骤](https://github.com/kawaii/Hyperborea#download--install) |
-| Cammy 2.1.1.2 | 可选。只在在「高级」页勾选「改用 Cammy 的自由镜头」时需要。 | [Cammy 插件仓库](https://raw.githubusercontent.com/UnknownX7/DalamudPluginRepo/master/pluginmaster.json) · [对应发布页](https://github.com/UnknownX7/Cammy/releases/tag/v2.1.1.2) |
+| Cammy 2.1.1.2 | 可选。只在「高级」页勾选「改用 Cammy 的自由镜头」时需要。 | [Cammy 插件仓库](https://raw.githubusercontent.com/UnknownX7/DalamudPluginRepo/master/pluginmaster.json) · [对应发布页](https://github.com/UnknownX7/Cammy/releases/tag/v2.1.1.2) |
 | VFXEditor 1.9.4.6 | 使用「拍地面预览」时加载，放置一个 On Ground 预览。 | 在卫月自带的插件列表搜索 **VFXEditor**，选择正式版。作者另行发布的 `VFXEditor-Beta` 使用不同的插件名。[卫月官方清单](https://kamori.goats.dev/Plugin/PluginMaster) |
 | Brio 0.8.0.12 | 使用「拍地面预览」时与 VFXEditor 一起加载，控制预览暂停和恢复。 | [测试使用的 Sea of Stars 插件仓库](https://raw.githubusercontent.com/Ottermandias/SeaOfStars/main/repo.json) · [对应发布页](https://github.com/Etheirys/Brio/releases/tag/v0.8.0.12) |
 
@@ -27,11 +27,9 @@
 | VFXEditor 1.9.4.6 | `5061af13b7d74bf8ec916b3c5fbdc0120ff911980d9a3e40bfb398f72bb220ba` |
 | Brio 0.8.0.12 | `94352249f187593ab810466aeae0153f6bad13f30eec5cac8ba624bb39a2eb6e` |
 
-## 升级一次
+## 安装和升级
 
-1. 若当前还在旧版棚内，先用「退棚」返回旅馆。使用较早版本时，可在 Hyperborea 点 **Revert**。回到旅馆后停用旧开发插件。
-2. 将 v0.9.1 程序包完整解压到新文件夹。初次进六色棚时，从自己的客户端生成 **RoundTable_StableStage_v0.22.pmp**，放在 DLL 旁。试用天幕修正时再加入 **RoundTable_CaptureStage_v0.23.pmp**。已有 v0.16 或 v0.17 的用户可以继续用对应的五色布景。[棚包构建说明](build.md)
-3. 在卫月开发插件设置中选择新目录下的 **RoundTableStudio.dll** 并启用。插件显示为 **Green Screen / 绿幕**，原有设置和 **/rtstudio** 命令继续可用。
+见[安装说明](install.md)。
 
 ## 平时怎么拍
 
@@ -78,8 +76,6 @@
 1. 在旅馆确认 Hyperborea 已由卫月加载，先让其 **Enable Hyperborea** 保持未勾选。点击一次「进入摄影棚」，看到纯色布景后点另一种颜色，确认选中标记和布景随之改变。
 2. 将镜头转向脚下，拉远拍一个熟悉的贴地技能，再换一次底色。切换本人名牌显示，确认姓名和称号一起隐藏、恢复。装有 Cammy 时，在棚里开一次自由镜头并移动机位。
 3. 点击「退棚」，确认回到原旅馆，本人名牌、镜头范围、这次开启的自由镜头及 Hyperborea 开关均已恢复。再以 Hyperborea 开关原本已勾选的状态进退棚一次，确认退棚后它仍然开启。
-4. v0.8.1 已实现换模、换选目标后还原和退棚自动请求还原。还需要在实机核对不同体型的骨架、动作、模型显示与退棚后的原外观。两种单帧输出的使用方法见[单帧取样说明](alpha-export.md)。
-
-此前白棚停稳后的闪烁已通过实机验收。最新实拍里，天空和地面的切换色差有所减轻，蓝棚偶尔瞬切，切白棚时会短暂出现整块白墙、另一侧残留绿或蓝色的画面。过渡结束后白棚恢复正常。本版在拍摄前检测这些分块。转场外观和普通视角的人物补光继续列在待办中。
+4. 换过目标模型的，退棚后确认角色恢复了原来的样子。
 
 如需比较切色过渡，在旅馆展开「进棚设置」，勾选「试用天幕渐变修正」，再进棚。先将本机生成的试验棚包放到 DLL 旁，六色模式首次会自动导入 **RoundTable_CaptureStage_v0.23.pmp**。这份试验布景调整了黑、红、绿、蓝棚的天幕混合方式，天空和地面能否同步还需游戏内对照。新版默认选择 v0.22 六色稳定棚。已有旧五色布景也可以继续使用。
