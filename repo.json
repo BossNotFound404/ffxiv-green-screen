@@ -15,7 +15,7 @@
       "studio"
     ],
     "RepoUrl": "https://github.com/BossNotFound404/ffxiv-green-screen",
-    "LastUpdate": "1798193838",
+    "LastUpdate": "1798203513",
     "DownloadLinkInstall": "https://github.com/BossNotFound404/ffxiv-green-screen/releases/download/v0.10.0/GreenScreen-v0.10.0-win-x64.zip",
     "DownloadLinkUpdate": "https://github.com/BossNotFound404/ffxiv-green-screen/releases/download/v0.10.0/GreenScreen-v0.10.0-win-x64.zip"
   },
@@ -23,7 +23,7 @@
     "Author": "BossNotFound404",
     "Name": "VFX Recorder / 特效录制",
     "InternalName": "VfxRecorder",
-    "AssemblyVersion": "0.8.1.0",
+    "AssemblyVersion": "0.9.0.0",
     "DalamudApiLevel": 15,
     "CanUnloadAsync": false,
     "ApplicableVersion": "any",
@@ -35,8 +35,8 @@
       "After Effects"
     ],
     "RepoUrl": "https://github.com/BossNotFound404/ffxiv-vfx-recorder",
-    "LastUpdate": "1798193848",
-    "DownloadLinkInstall": "https://github.com/BossNotFound404/ffxiv-vfx-recorder/releases/download/v0.8.1/VfxRecorder-v0.8.1-win-x64.zip",
-    "DownloadLinkUpdate": "https://github.com/BossNotFound404/ffxiv-vfx-recorder/releases/download/v0.8.1/VfxRecorder-v0.8.1-win-x64.zip"
+    "LastUpdate": "1798203517",
+    "DownloadLinkInstall": "https://github.com/BossNotFound404/ffxiv-vfx-recorder/releases/download/v0.9.0/VfxRecorder-v0.9.0-win-x64.zip",
+    "DownloadLinkUpdate": "https://github.com/BossNotFound404/ffxiv-vfx-recorder/releases/download/v0.9.0/VfxRecorder-v0.9.0-win-x64.zip"
   }
 ]
