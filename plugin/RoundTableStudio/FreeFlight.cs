@@ -8,6 +8,7 @@ internal static class FreeFlight
     internal const float MetresPerSecond = 20, FastFactor = 10;
     internal const float SlowestSpeed = 0.05f, FastestSpeed = 10;
     private const float LeastTilt = 0.17f;      // 10 degrees: flatter than this it would end up far away
+    private const float FromAbove = 1.4f;       // 80 degrees down
     private const float LongestFrame = 0.1f;   // a stutter must not throw the camera away
 
     // Ahead is where the camera looks, right is level, up is the world's.
@@ -33,6 +34,11 @@ internal static class FreeFlight
         var next = new Vector3(target.X + sinH * cosV * away, place.Y, target.Z + cosH * cosV * away);
         return float.IsFinite(next.X) && float.IsFinite(next.Z) ? next : null;
     }
+
+    // Straight down is never quite straight down, so turning or rising in place would move the target
+    // out of the middle. Null once the camera no longer looks from above: there, turning is looking around.
+    internal static Vector3? KeptCentered(Vector3 place, float horizontal, float vertical, Vector3 target) =>
+        vertical <= -FromAbove ? Centered(place, horizontal, vertical, target) : null;
 
     internal static float Faster(float speed, int notches) =>
         Math.Clamp(speed * MathF.Pow(1.2f, Math.Clamp(notches, -10, 10)), SlowestSpeed, FastestSpeed);

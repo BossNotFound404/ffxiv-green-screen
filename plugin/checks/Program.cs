@@ -286,6 +286,25 @@ Check(At(FreeFlight.Centered(new(5, 60, 5), 1, -MathF.PI / 2, new(1, 0, 2))!.Val
 Check(FreeFlight.Centered(new(0, 60, 0), 0, -0.1f, default) == null && FreeFlight.Centered(new(0, 60, 0), 0, 0, default) == null
     && FreeFlight.Centered(new(0, 60, 0), 0, 0.8f, default) == null && FreeFlight.Centered(default, 0, -1, default) == null
     && FreeFlight.Centered(new(0, 60, 0), float.NaN, -1, default) == null && FreeFlight.Centered(new(0, 60, 0), 0, float.NaN, default) == null, "too level, or looking away: it stays");
+// Seen in the game: centered at 89.9 degrees, then turned, which also brought the camera to 89.3 degrees.
+{
+    // How far from the middle of a 1440-pixel picture the character is, at the usual angle of view.
+    static float Off(System.Numerics.Vector3 place, float h, float v)
+    {
+        var flat = -place / place.Y;   // from below the camera to the character, per metre of height
+        var (sin, cos) = MathF.SinCos(h);
+        var ahead = -sin * flat.X - cos * flat.Z - 1 / MathF.Tan(-v);
+        var right = cos * flat.X - sin * flat.Z;
+        return MathF.Sqrt(ahead * ahead + right * right) * 720 / MathF.Tan(0.39f);
+    }
+    var there = FreeFlight.Centered(new(3, 77.28f, -2), 0.7f, -1.569f, default)!.Value;
+    Check(Off(there, 0.7f, -1.569f) < 0.1f && Off(there, 0.7f + 2.77f, -1.559f) is > 23 and < 25, "turning in place moves the middle, as measured in the game");
+    var turned = FreeFlight.KeptCentered(there, 0.7f + 2.77f, -1.559f, default)!.Value;
+    var risen = FreeFlight.KeptCentered(turned with { Y = 200 }, 0.7f + 2.77f, -1.559f, default)!.Value;
+    Check(Off(turned, 0.7f + 2.77f, -1.559f) < 0.1f && Off(risen, 0.7f + 2.77f, -1.559f) < 0.1f && risen.Y == 200, "kept in the middle while turning and rising");
+    Check(FreeFlight.KeptCentered(turned, 1, -1.559f, default) == FreeFlight.KeptCentered(FreeFlight.KeptCentered(turned, 1, -1.559f, default)!.Value, 1, -1.559f, default), "a camera at rest stays at rest");
+    Check(FreeFlight.KeptCentered(there, 0.7f, -1.2f, default) == null, "looking from the side it is free again");
+}
 Check(Near(FreeFlight.Faster(1, 1), 1.2f) && FreeFlight.Faster(1, 10) < 10 && FreeFlight.Faster(9, 5) == 10 && FreeFlight.Faster(0.06f, -5) == 0.05f, "the wheel changes the speed within limits");
 Check(new[] { 321, 322, 323, 324, 325, 326, 327, 348, 349, 350, 366, 448, 449 }.All(id => FreeFlightKeys.Takes(id, false))
     && !new[] { 0, 1, 2, 5, 36, 37, 320, 328, 347, 351, 365, 367, 447, 450 }.Any(id => FreeFlightKeys.Takes(id, false)), "only the walking keys are taken");

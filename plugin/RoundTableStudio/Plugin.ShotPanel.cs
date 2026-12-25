@@ -135,7 +135,7 @@ public sealed partial class Plugin
                 cameraNotice = objects.LocalPlayer is { } actor && free.Center(actor.Position) ? ""
                     : "没有移动：镜头要高过角色并朝下看。可以先点「垂直俯视」。";
             });
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("平移镜头，让角色脚下正好在画面正中央，高度和朝向不变。\n特效放在「脚下」时，画面中心就是特效的中心。");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("平移镜头，让角色脚下正好在画面正中央，高度和朝向不变。\n俯视时，之后转动镜头或升降也保持居中，水平飞走后取消。\n特效放在「脚下」时，画面中心就是特效的中心。");
             ImGui.SameLine();
             var stay = free.Locked;
             if (ImGui.Checkbox("锁定镜头，让角色走动", ref stay)) FromPanel(() => free.SetLocked(stay));

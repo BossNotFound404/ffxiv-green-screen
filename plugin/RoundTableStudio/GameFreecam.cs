@@ -47,6 +47,7 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
     private Saved? saved;
     private volatile Camera* camera;
     private Vector3 place;
+    private Vector3? middle;                    // what stays in the middle of a picture taken from above
     private volatile bool locked;
 
     internal bool Active => camera != null;
@@ -69,7 +70,7 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
             throw new InvalidOperationException("当前镜头的数值尚未就绪，请稍后再试。");
         if (*standStill is < 0 or > 16) throw new InvalidOperationException("读不到角色的移动状态，自带的自由镜头没有打开。");
         saved = new(target->Distance, target->MinDistance, target->MaxDistance, target->DirVMin, target->DirVMax, angle);
-        (place, Speed, locked) = (start, 1, false);
+        (place, middle, Speed, locked) = (start, null, 1, false);
         try
         {
             foreach (var hook in hooks) hook.Enable();
@@ -119,7 +120,7 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
         if (input == null) return true;
         if (still) return true;
         if (pressed!.Original(input, FreeFlightKeys.Lock) != 0) SetLocked(!locked);
-        if (locked) return true;
+        if (locked) { KeepMiddle(); return true; }
         bool Down(int id) => down!.Original(input, id) != 0;
         float Way(bool more, bool less) => (more ? 1 : 0) - (less ? 1 : 0);
         var ahead = Way(Down(FreeFlightKeys.Forward) || Down(FreeFlightKeys.ForwardAndSteer)
@@ -132,6 +133,8 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
         if (!io.WantCaptureMouse && input->UIFilteredCursorInputs.MouseWheel is not 0 and var notches) Speed = FreeFlight.Faster(Speed, notches);
         if (ahead != 0 || right != 0 || up != 0)
             place = FreeFlight.Step(place, camera->DirH, camera->DirV, ahead, right, up, Speed, io.KeyShift, seconds);
+        if (ahead != 0 || right != 0) middle = null;
+        KeepMiddle();
         return true;
     }
 
@@ -139,13 +142,25 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
     internal bool MoveTo(Vector3 to)
     {
         if (!Active || !float.IsFinite(to.X) || !float.IsFinite(to.Y) || !float.IsFinite(to.Z)) return false;
-        place = to;
+        (place, middle) = (to, null);
         return true;
     }
 
-    // Moves level until the target is in the middle of the picture.
-    internal bool Center(Vector3 target) =>
-        Active && FreeFlight.Centered(place, camera->DirH, camera->DirV, target) is { } to && MoveTo(to);
+    // Moves level until the target is in the middle of the picture. From above it stays there while the
+    // camera turns and rises, until it is flown elsewhere.
+    internal bool Center(Vector3 target)
+    {
+        if (!Active || FreeFlight.Centered(place, camera->DirH, camera->DirV, target) is not { } to || !MoveTo(to)) return false;
+        middle = target;
+        return true;
+    }
+
+    private void KeepMiddle()
+    {
+        if (middle is not { } target) return;
+        if (FreeFlight.KeptCentered(place, camera->DirH, camera->DirV, target) is { } to) place = to;
+        else middle = null;
+    }
 
     internal void SetLocked(bool value)
     {
