@@ -4,6 +4,8 @@
 
 ## 从自己的客户端生成布景
 
+不想装 Python 的，可以用 Releases 里的 `GreenScreen-StageSetup` 包，双击就能生成，见[安装说明](install.md)。以下是从源码生成的做法。
+
 安装 Python 3.10 或更新版本。确认本机 FF14 客户端的 `game\sqpack` 下有 `ffxiv`、`ex1` 和 `ex4` 数据目录。日常构建使用 Python 标准库。
 
 ```powershell

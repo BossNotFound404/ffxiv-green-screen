@@ -35,8 +35,8 @@ Green Screen 是 FF14 的摄影棚插件。在旅馆输入 `/rtstudio`，点「�
 
 ## 第一次进棚
 
-1. **准备插件。** 在卫月安装并启用上表两项基础插件。首次打开 Penumbra 时设置模组目录，启用模组并保留可用的默认集合。把程序包解压到固定目录。只有源码时，先按构建指南生成插件 DLL。[从源码编译](docs/build.md)
-2. **准备摄影棚布景。** 已在 Penumbra 安装对应稳定棚的朋友可直接复用。首次使用，从自己的客户端生成棚包，把 `RoundTable_StableStage_v0.22.pmp` 放在 `RoundTableStudio.dll` 旁，即可使用六种棚色。只有 v0.16 旧棚时会显示原五色。[本机生成命令](docs/build.md#从自己的客户端生成布景)
+1. **准备插件。** 在卫月安装并启用上表两项基础插件。首次打开 Penumbra 时设置模组目录，启用模组并保留可用的默认集合。从 [Releases](https://github.com/BossNotFound404/ffxiv-green-screen/releases) 下载 `GreenScreen-v0.10.0-win-x64.zip`，解压到固定目录。只有源码时，先按构建指南生成插件 DLL。[从源码编译](docs/build.md)
+2. **准备摄影棚布景。** 已在 Penumbra 安装对应稳定棚的朋友可直接复用。首次使用，从 [Releases](https://github.com/BossNotFound404/ffxiv-green-screen/releases) 下载 `GreenScreen-StageSetup-v0.10.0-win-x64.zip`，完整解压后双击 `GreenScreenStageSetup.exe`，几秒就能用自己的游戏文件生成棚包，不用装 Python。把生成的 `RoundTable_StableStage_v0.22.pmp` 放在 `RoundTableStudio.dll` 旁，即可使用六种棚色。只有 v0.16 旧棚时会显示原五色。[详细步骤](docs/install.md) · [从源码生成](docs/build.md#从自己的客户端生成布景)
 3. **让卫月加载绿幕。** 输入 `/xlsettings` →「实验性」→「开发插件位置」，添加 `RoundTableStudio.dll` 并保存。输入 `/xlplugins`，启用 **Green Screen / 绿幕**。
 4. **试拍一次。** 在旅馆房间的普通视角输入 `/rtstudio`，点「进入摄影棚」。插件会导入布景，并按需开启 Hyperborea 面板内的 Enable。点两种棚色试拍，再点「退棚」。确认回到原旅馆，原先关闭的 Enable 会随之恢复。[棚内操作与常见问题](docs/studio-plugin.md)
 

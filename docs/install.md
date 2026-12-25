@@ -6,13 +6,13 @@ Windows x64 · 卫月（Dalamud）API 15
 
 1. 在卫月安装并启用 **Penumbra** 和 **Hyperborea**。Penumbra 要先设好模组目录、启用模组，并保留可用的默认集合。[安装地址和适配版本](studio-plugin.md#前置插件从哪里安装)
 2. 把程序包解压到一个固定的文件夹，`RoundTableStudio.dll`、`RoundTableStudio.json` 和 `RoundTableStudio.deps.json` 要放在一起。
-3. 准备布景。布景用你自己的游戏文件生成，不能随程序包公开分发。下载同版本的源码，在源码文件夹里运行下面的命令，路径换成自己的客户端：
+3. 准备布景。布景用你自己的游戏文件生成，所以下载的是一个生成程序，不用装 Python：
 
-   ```powershell
-   python build.py --studio --sqpack "D:\Games\FFXIV\game\sqpack"
-   ```
+   1. 从 [Releases](https://github.com/BossNotFound404/ffxiv-green-screen/releases) 下载 `GreenScreen-StageSetup-v0.10.0-win-x64.zip`，**完整解压**，不要在压缩包里直接打开。
+   2. 双击 `GreenScreenStageSetup.exe`。它会自己找到游戏；找到两个客户端时输入编号，找不到时把游戏文件夹拖进窗口。它只读取游戏文件，不会改动。
+   3. 几秒后，程序旁边会出现 `RoundTable_StableStage_v0.22.pmp`。把它放到 `RoundTableStudio.dll` 旁边，第一次进棚时会自动导入 Penumbra。
 
-   把生成的 `output/studio/RoundTable_StableStage_v0.22.pmp` 放在 DLL 旁边。第一次进棚时会自动导入 Penumbra。
+   这个文件里有游戏素材，只给自己用，不要公开上传。已经在 Penumbra 里装过 v0.22 布景的，不用再做。会用 Python 的也可以[从源码生成](build.md#从自己的客户端生成布景)。
 4. 输入 `/xlsettings`，在「实验性 › 开发插件位置」添加 `RoundTableStudio.dll`，再到 `/xlplugins` 启用 **Green Screen / 绿幕**。
 5. 进旅馆房间，输入 `/rtstudio`，点「进入摄影棚」。换两种底色试试，再点「退棚」，确认回到原来的房间。
 
