@@ -78,6 +78,9 @@ jobs:
       - name: 棚包生成程序（StageSetup）
         shell: pwsh
         run: python -m unittest tools/stage-setup/test_stage_setup.py
+      - name: 链接安装用的清单（PluginRepo）
+        shell: pwsh
+        run: python -m unittest tools/plugin-repo/test_make_repo.py
       - name: 透明导出（Test-AlphaExport）
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/checks/Test-AlphaExport.ps1
