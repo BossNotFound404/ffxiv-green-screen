@@ -1,0 +1,22 @@
+[
+  {
+    "Author": "BossNotFound404",
+    "Name": "Green Screen / 绿幕",
+    "InternalName": "RoundTableStudio",
+    "AssemblyVersion": "0.10.0.0",
+    "DalamudApiLevel": 15,
+    "CanUnloadAsync": false,
+    "ApplicableVersion": "any",
+    "Punchline": "在同一机位切换纯色背景，录制角色与特效。",
+    "Description": "在旅馆输入 /rtstudio 进入摄影棚，可切换黑、红、绿、蓝、白和中灰，拍摄角色技能或地面预览。可使用 OBS 录制整段动作。",
+    "Tags": [
+      "VFX",
+      "green screen",
+      "studio"
+    ],
+    "RepoUrl": "https://github.com/BossNotFound404/ffxiv-green-screen",
+    "LastUpdate": "1798191832",
+    "DownloadLinkInstall": "https://github.com/BossNotFound404/ffxiv-green-screen/releases/download/v0.10.0/GreenScreen-v0.10.0-win-x64.zip",
+    "DownloadLinkUpdate": "https://github.com/BossNotFound404/ffxiv-green-screen/releases/download/v0.10.0/GreenScreen-v0.10.0-win-x64.zip"
+  }
+]
