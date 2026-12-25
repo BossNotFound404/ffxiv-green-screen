@@ -305,6 +305,50 @@ Check(FreeFlight.Centered(new(0, 60, 0), 0, -0.1f, default) == null && FreeFligh
     Check(FreeFlight.KeptCentered(turned, 1, -1.559f, default) == FreeFlight.KeptCentered(FreeFlight.KeptCentered(turned, 1, -1.559f, default)!.Value, 1, -1.559f, default), "a camera at rest stays at rest");
     Check(FreeFlight.KeptCentered(there, 0.7f, -1.2f, default) == null, "looking from the side it is free again");
 }
+// The game's own part of a frame: it follows a point, and turns towards where it was when that point moves.
+{
+    static (float Shake, float Off, float Moved) Watch(bool moveThePoint, System.Numerics.Vector3 feet)
+    {
+        const float pitch = -1.559f, reach = 0.06f;
+        static float Wrap(float a) => MathF.IEEERemainder(a, MathF.Tau);
+        static System.Numerics.Vector3 Back(float h) => new System.Numerics.Vector3(MathF.Sin(h) * MathF.Cos(pitch), -MathF.Sin(pitch), MathF.Cos(h) * MathF.Cos(pitch)) * reach;
+        var h = 0.7f; var place = new FlightPlace(feet with { Y = 77.28f });
+        System.Numerics.Vector3 lastEye = place.Followed + Back(h);
+        place.Center(h, pitch, feet);
+        if (moveThePoint) place.MoveTo(place.Shown);
+        float shake = 0, off = 0; var began = place.Followed;
+        for (int frame = 0; frame < 200; frame++)
+        {
+            bool mouse = frame is >= 20 and < 60;
+            if (mouse) h = Wrap(h + 0.03f);
+            if (moveThePoint) place.MoveTo(FreeFlight.KeptCentered(place.Followed, h, pitch, feet)!.Value);
+            var followed = place.Followed; var before = h;
+            if (!mouse)
+            {
+                var pull = Wrap(MathF.Atan2(lastEye.X - followed.X, lastEye.Z - followed.Z) - h);
+                if (MathF.Abs(pull) < 3.1405928f) h = Wrap(h + Math.Clamp(pull, -MathF.PI / 40, MathF.PI / 40));
+            }
+            var eye = lastEye = followed + Back(h); var at = followed;
+            place.Turned(h, pitch); place.Put(ref at, ref eye);
+            if (frame > 100) shake = Math.Max(shake, MathF.Abs(Wrap(h - before)));
+            // Follow the drawn direction down to the character's height.
+            var ahead = at - eye; var ground = eye + ahead * ((feet.Y - eye.Y) / ahead.Y);
+            if (!moveThePoint) off = Math.Max(off, System.Numerics.Vector3.Distance(ground, feet));
+        }
+        return (shake, off, System.Numerics.Vector3.Distance(place.Followed, began));
+    }
+    Check(Watch(true, default).Shake > 0.07f, "moving the followed point makes the game shake, as seen in the game");
+    var calm = Watch(false, default);
+    Check(calm.Shake < 1e-4f && calm.Off < 0.01f && calm.Moved == 0, "moving the picture does not, and the middle is exact while turning");
+    var away = Watch(false, new(100, 0, 100));
+    Check(away.Shake < 1e-3f && away.Off < 0.03f, "nor far from the middle of the map");
+    var flown = new FlightPlace(new(0, 50, 0)); flown.Center(0.7f, -1.559f, new(5, 0, 5)); var shown = flown.Shown;
+    flown.Fly(flown.Followed + new System.Numerics.Vector3(1, 0, 0), true); flown.Turned(2, -1.559f);
+    Check(System.Numerics.Vector3.Distance(flown.Shown, shown + new System.Numerics.Vector3(1, 0, 0)) < 1e-4f, "flying on starts from where the picture was");
+    Check(flown.MoveTo(new(1, 2, 3)) && flown.Shown == new System.Numerics.Vector3(1, 2, 3) && !flown.MoveTo(new(float.NaN, 0, 0)), "the recorder's place is taken as it is");
+    var side = new FlightPlace(new(0, 20, 0)); side.Center(0, -0.8f, new(3, 0, 3)); shown = side.Shown; side.Turned(1, -0.8f);
+    Check(side.Shown == shown, "seen from the side it is centered once");
+}
 Check(Near(FreeFlight.Faster(1, 1), 1.2f) && FreeFlight.Faster(1, 10) < 10 && FreeFlight.Faster(9, 5) == 10 && FreeFlight.Faster(0.06f, -5) == 0.05f, "the wheel changes the speed within limits");
 Check(new[] { 321, 322, 323, 324, 325, 326, 327, 348, 349, 350, 366, 448, 449 }.All(id => FreeFlightKeys.Takes(id, false))
     && !new[] { 0, 1, 2, 5, 36, 37, 320, 328, 347, 351, 365, 367, 447, 450 }.Any(id => FreeFlightKeys.Takes(id, false)), "only the walking keys are taken");

@@ -44,6 +44,57 @@ internal static class FreeFlight
         Math.Clamp(speed * MathF.Pow(1.2f, Math.Clamp(notches, -10, 10)), SlowestSpeed, FastestSpeed);
 }
 
+// Where the free camera is. The game follows one point, and turns the camera by itself, up to 4.5 degrees
+// a frame, when that point moves while no mouse button is held. Keeping something in the middle must
+// therefore not move the point: the finished picture is moved instead, after the game has turned.
+internal sealed class FlightPlace(Vector3 start)
+{
+    private Vector3 shift;
+    private Vector3? middle;    // what stays in the middle of a picture taken from above
+
+    internal Vector3 Followed { get; private set; } = start;
+    internal Vector3 Shown => Followed + shift;
+
+    internal void Fly(Vector3 followed, bool elsewhere)
+    {
+        Followed = followed;
+        if (elsewhere) middle = null;
+    }
+
+    internal bool MoveTo(Vector3 to)
+    {
+        if (!float.IsFinite(to.X) || !float.IsFinite(to.Y) || !float.IsFinite(to.Z)) return false;
+        (Followed, shift, middle) = (to, default, null);
+        return true;
+    }
+
+    // Moves level until the target is in the middle. From above it stays there while the camera turns
+    // and rises, until it is flown elsewhere.
+    internal bool Center(float horizontal, float vertical, Vector3 target)
+    {
+        if (FreeFlight.Centered(Followed, horizontal, vertical, target) is not { } to) return false;
+        (shift, middle) = (to - Followed, target);
+        return true;
+    }
+
+    // Once the game knows where this picture looks.
+    internal void Turned(float horizontal, float vertical)
+    {
+        if (middle is not { } target) return;
+        if (FreeFlight.KeptCentered(Followed, horizontal, vertical, target) is { } to) shift = to - Followed;
+        else middle = null;
+    }
+
+    // The two are 6 cm apart, and their difference is the direction: it has to survive the rounding.
+    internal void Put(ref Vector3 lookAt, ref Vector3 position)
+    {
+        if (shift == default) return;
+        var apart = position - lookAt;
+        lookAt += shift;
+        position = lookAt + apart;
+    }
+}
+
 // The keys that walk the character move the camera instead. Locked: the camera stays and the
 // character walks again. The numbers are the game's own (InputId).
 internal static class FreeFlightKeys

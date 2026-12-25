@@ -46,13 +46,13 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
     private bool prepared, holding;
     private Saved? saved;
     private volatile Camera* camera;
-    private Vector3 place;
-    private Vector3? middle;                    // what stays in the middle of a picture taken from above
+    private FlightPlace place = new(default);
     private volatile bool locked;
+    private bool atRest;
 
     internal bool Active => camera != null;
     internal bool Locked => locked;
-    internal Vector3 Place => place;
+    internal Vector3 Place => place.Shown;
     internal float Speed { get; private set; } = 1;
     // Why it cannot be used with this version of the game.
     internal string? Problem { get; private set; }
@@ -70,7 +70,7 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
             throw new InvalidOperationException("当前镜头的数值尚未就绪，请稍后再试。");
         if (*standStill is < 0 or > 16) throw new InvalidOperationException("读不到角色的移动状态，自带的自由镜头没有打开。");
         saved = new(target->Distance, target->MinDistance, target->MaxDistance, target->DirVMin, target->DirVMax, angle);
-        (place, middle, Speed, locked) = (start, null, 1, false);
+        (place, Speed, locked, atRest) = (new(start), 1, false, false);
         try
         {
             foreach (var hook in hooks) hook.Enable();
@@ -117,10 +117,9 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
             return false;
         }
         var input = (InputData*)UIInputData.Instance();
-        if (input == null) return true;
-        if (still) return true;
+        if (atRest = still || input == null) return true;
         if (pressed!.Original(input, FreeFlightKeys.Lock) != 0) SetLocked(!locked);
-        if (locked) { KeepMiddle(); return true; }
+        if (locked) return true;
         bool Down(int id) => down!.Original(input, id) != 0;
         float Way(bool more, bool less) => (more ? 1 : 0) - (less ? 1 : 0);
         var ahead = Way(Down(FreeFlightKeys.Forward) || Down(FreeFlightKeys.ForwardAndSteer)
@@ -132,35 +131,14 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
         var io = ImGui.GetIO();
         if (!io.WantCaptureMouse && input->UIFilteredCursorInputs.MouseWheel is not 0 and var notches) Speed = FreeFlight.Faster(Speed, notches);
         if (ahead != 0 || right != 0 || up != 0)
-            place = FreeFlight.Step(place, camera->DirH, camera->DirV, ahead, right, up, Speed, io.KeyShift, seconds);
-        if (ahead != 0 || right != 0) middle = null;
-        KeepMiddle();
+            place.Fly(FreeFlight.Step(place.Followed, camera->DirH, camera->DirV, ahead, right, up, Speed, io.KeyShift, seconds), ahead != 0 || right != 0);
         return true;
     }
 
     // The recorder puts the camera back where an effect was tried.
-    internal bool MoveTo(Vector3 to)
-    {
-        if (!Active || !float.IsFinite(to.X) || !float.IsFinite(to.Y) || !float.IsFinite(to.Z)) return false;
-        (place, middle) = (to, null);
-        return true;
-    }
+    internal bool MoveTo(Vector3 to) => Active && place.MoveTo(to);
 
-    // Moves level until the target is in the middle of the picture. From above it stays there while the
-    // camera turns and rises, until it is flown elsewhere.
-    internal bool Center(Vector3 target)
-    {
-        if (!Active || FreeFlight.Centered(place, camera->DirH, camera->DirV, target) is not { } to || !MoveTo(to)) return false;
-        middle = target;
-        return true;
-    }
-
-    private void KeepMiddle()
-    {
-        if (middle is not { } target) return;
-        if (FreeFlight.KeptCentered(place, camera->DirH, camera->DirV, target) is { } to) place = to;
-        else middle = null;
-    }
+    internal bool Center(Vector3 target) => Active && place.Center(camera->DirH, camera->DirV, target);
 
     internal void SetLocked(bool value)
     {
@@ -234,14 +212,17 @@ internal sealed unsafe class GameFreecam(IGameInteropProvider interop, ISigScann
 
     private void OnFindPlace(Camera* asked, GameObject* target, Vector3* answer, byte swapped)
     {
-        if (asked != null && asked == camera) *answer = place;
+        if (asked != null && asked == camera) *answer = place.Followed;
         else findPlace!.OriginalDisposeSafe(asked, target, answer, swapped);
     }
 
-    // The game raises the view to the character's shoulders here.
+    // The game raises the view to the character's shoulders here. It has just turned the camera, and
+    // takes both places for the picture from here.
     private void OnAdjustLookAt(Camera* asked, Vector3* at, Vector3* position, Vector3* unused)
     {
-        if (asked == null || asked != camera) lookAt!.OriginalDisposeSafe(asked, at, position, unused);
+        if (asked == null || asked != camera) { lookAt!.OriginalDisposeSafe(asked, at, position, unused); return; }
+        if (!atRest) place.Turned(asked->DirH, asked->DirV);
+        place.Put(ref *at, ref *position);
     }
 
     // This close the wheel would otherwise switch to first person.
